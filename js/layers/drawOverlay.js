@@ -1,5 +1,6 @@
 // js/layers/drawOverlay.js
 import { stateManager } from '../core/stateManager.js';
+import { DEFAULT_EFFECT_PRESETS } from './legendOverlay.js';
 
 const PRESET_COLORS = [
     { hex: '#0f172a', label: 'Navy' },
@@ -37,14 +38,17 @@ const TEXT_FONTS = [
     { label: 'Georgia', value: "Georgia, serif" }
 ];
 
-const TEXT_EFFECTS = [
+const ALL_EFFECT_TYPES = [
     { id: 'none', label: 'None' },
     { id: 'drop', label: 'Drop' },
     { id: 'outline', label: 'Outline' },
+    { id: 'background', label: 'Highlight' },
     { id: 'glow', label: 'Glow' },
-    { id: 'neon', label: 'Neon' },
+    { id: 'echo', label: 'Echo' },
+    { id: 'splice', label: 'Splice' },
     { id: 'hollow', label: 'Hollow' },
-    { id: 'echo', label: 'Echo' }
+    { id: 'neon', label: 'Neon' },
+    { id: 'glitch', label: 'Glitch' }
 ];
 
 let mapRef = null;
@@ -56,9 +60,13 @@ let uiWrap = null;
 let optionsStripEl = null;
 let toolbarEl = null;
 let inlineTextInput = null;
+let fileInputEl = null;
+let ctxMenuEl = null;
+
+const imgCache = new Map();
 
 let drawModeActive = false;
-let activeTool = 'pen';
+let activeTool = 'pen'; // 'pan' | 'select' | 'pen' | 'highlighter' | 'line' | 'arrow' | 'shape' | 'text' | 'eraser' | 'front' | 'high' | 'low' | 'area'
 let activeColor = '#2563eb';
 let activeWidth = 5;
 let widthPresetId = 'med';
@@ -67,23 +75,28 @@ let customWidthOpen = false;
 // Tool-specific options
 let frontType = 'cold';
 let frontFlip = 1;
-let strokeStyle = 'solid'; // 'solid' | 'dashed' | 'dotted'
-let strokeSmoothing = 45;  // 0 - 100
-let shapeType = 'rect';    // 'rect' | 'circle' | 'triangle'
-let shapeFill = false;
+let strokeStyle = 'solid';
+let strokeSmoothing = 45;
+
+// Shape dual Fill & Outline options
+let shapeType = 'rect';
+let shapeFillColor = '#2563eb';
+let shapeFillOpacity = 0.25;
+let shapeStrokeColor = '#2563eb';
+let shapeStrokeOpacity = 1.0;
 
 // Universal Opacity & Multi-Direction Fade
 let activeOpacity = 1.0;
 let hlOpacity = 0.45;
-let activeFadeDirs = [];   // e.g. ['top', 'left'] or ['middle']
+let activeFadeDirs = [];
 let activeFadeSpeed = 0.55;
 let fadePanelOpen = false;
 
 let textFont = "'Roboto', sans-serif";
 let textSize = 20;
 let textLabelBox = false;
-let textEffect = 'none';
-let effectsMenuOpen = false;
+let textEffectObj = { type: 'none' };
+let effectsPanelOpen = false;
 
 // Vector scene & history
 let objects = [];
@@ -113,6 +126,26 @@ function getViewportSize() {
     };
 }
 
+function hexToRgba(hex, alpha = 1) {
+    if (!hex || typeof hex !== 'string') return `rgba(37, 99, 235, ${alpha})`;
+    const clean = hex.replace('#', '').trim();
+    if (clean.length !== 6) return `rgba(37, 99, 235, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function ensureImageLoaded(obj) {
+    if (!obj || obj.type !== 'image' || !obj.src) return null;
+    if (imgCache.has(obj.src)) return imgCache.get(obj.src);
+    const img = new Image();
+    img.onload = () => redrawAll();
+    img.src = obj.src;
+    imgCache.set(obj.src, img);
+    return img;
+}
+
 function pushUndoSnapshot() {
     undoStack.push(JSON.stringify(objects));
     if (undoStack.length > 60) undoStack.shift();
@@ -125,7 +158,9 @@ function undoDraw() {
     const current = undoStack.pop();
     redoStack.push(current);
     objects = JSON.parse(undoStack[undoStack.length - 1]);
+    objects.forEach((o) => { if (o.type === 'image') ensureImageLoaded(o); });
     selectedObjId = null;
+    hideDrawContextMenu();
     redrawAll();
     syncActionButtons();
     renderOptionsStrip();
@@ -136,7 +171,9 @@ function redoDraw() {
     const next = redoStack.pop();
     undoStack.push(next);
     objects = JSON.parse(next);
+    objects.forEach((o) => { if (o.type === 'image') ensureImageLoaded(o); });
     selectedObjId = null;
+    hideDrawContextMenu();
     redrawAll();
     syncActionButtons();
     renderOptionsStrip();
@@ -146,6 +183,7 @@ function clearAllDrawings() {
     if (objects.length === 0) return;
     objects = [];
     selectedObjId = null;
+    hideDrawContextMenu();
     pushUndoSnapshot();
     redrawAll();
     renderOptionsStrip();
@@ -164,6 +202,13 @@ function freezeMap(freeze) {
     });
 }
 
+function syncCanvasPointerEvents() {
+    if (!canvasEl) return;
+    const interactive = drawModeActive && activeTool !== 'pan';
+    canvasEl.style.pointerEvents = interactive ? 'auto' : 'none';
+    freezeMap(interactive);
+}
+
 export function isDrawModeActive() {
     return drawModeActive;
 }
@@ -174,7 +219,6 @@ export function toggleDrawMode(forceState = null) {
 
     drawModeActive = next;
     document.body.classList.toggle('draw-mode-active', drawModeActive);
-    freezeMap(drawModeActive);
 
     const railBtn = document.getElementById('btn-draw-mode');
     if (railBtn) {
@@ -182,17 +226,15 @@ export function toggleDrawMode(forceState = null) {
         railBtn.setAttribute('aria-expanded', String(drawModeActive));
     }
 
-    if (canvasEl) {
-        canvasEl.style.pointerEvents = drawModeActive ? 'auto' : 'none';
-    }
     if (uiWrap) {
         uiWrap.style.display = drawModeActive ? 'flex' : 'none';
     }
 
     if (!drawModeActive) {
         closeInlineTextInput(true);
+        hideDrawContextMenu();
         selectedObjId = null;
-        effectsMenuOpen = false;
+        effectsPanelOpen = false;
         customWidthOpen = false;
         fadePanelOpen = false;
     } else {
@@ -204,11 +246,94 @@ export function toggleDrawMode(forceState = null) {
         renderOptionsStrip();
     }
 
+    syncCanvasPointerEvents();
     redrawAll();
 }
 
 /* =========================================================================
-   GEOMETRY HELPERS, SMOOTHING & MAC-STYLE SHIFT SHAPE SNAP
+   GEO-ANCHORING (Objects pan & zoom/scale cleanly with the Map!)
+   ========================================================================= */
+
+function canGeoAnchor() {
+    return Boolean(mapRef && stateManager.activeView !== 'polar' && typeof mapRef.unproject === 'function');
+}
+
+function toLngLat(px, py) {
+    const z = getCssZoomFactor();
+    // MapLibre project/unproject use CSS pixels inside map container (zoom-compensated)
+    const rect = mapRef.getContainer().getBoundingClientRect();
+    const localX = px - rect.left / z;
+    const localY = py - rect.top / z;
+    const ll = mapRef.unproject([localX * z, localY * z]);
+    return { lng: ll.lng, lat: ll.lat };
+}
+
+function fromLngLat(ll) {
+    const z = getCssZoomFactor();
+    const rect = mapRef.getContainer().getBoundingClientRect();
+    const pt = mapRef.project([ll.lng, ll.lat]);
+    return {
+        x: (pt.x / z) + (rect.left / z),
+        y: (pt.y / z) + (rect.top / z)
+    };
+}
+
+function syncObjectToGeo(obj) {
+    if (!obj || !canGeoAnchor()) return;
+    try {
+        obj.refZoom = mapRef.getZoom();
+        if (obj.width !== undefined) obj.baseWidth = obj.width;
+        if (obj.size !== undefined) obj.baseSize = obj.size;
+        if (obj.fontSize !== undefined) obj.baseFontSize = obj.fontSize;
+
+        if (obj.points) {
+            obj.geoPoints = obj.points.map((p) => toLngLat(p.x, p.y));
+        } else if (obj.type === 'line' || obj.type === 'arrow') {
+            obj.geoP1 = toLngLat(obj.x1, obj.y1);
+            obj.geoP2 = toLngLat(obj.x2, obj.y2);
+        } else if (obj.type === 'shape' || obj.type === 'image') {
+            obj.geoTL = toLngLat(obj.x, obj.y);
+            obj.geoBR = toLngLat(obj.x + obj.w, obj.y + obj.h);
+        } else if (obj.type === 'stamp' || obj.type === 'text') {
+            obj.geoPos = toLngLat(obj.x, obj.y);
+        }
+    } catch (e) {}
+}
+
+function projectObjectFromGeo(obj) {
+    if (!obj || !canGeoAnchor() || obj.refZoom === undefined) return;
+    try {
+        const scale = Math.pow(2, mapRef.getZoom() - obj.refZoom);
+        if (!isFinite(scale) || scale <= 0) return;
+
+        if (obj.baseWidth !== undefined) obj.width = Math.max(0.8, obj.baseWidth * scale);
+        if (obj.baseSize !== undefined) obj.size = Math.max(8, obj.baseSize * scale);
+        if (obj.baseFontSize !== undefined) obj.fontSize = Math.max(6, obj.baseFontSize * scale);
+
+        if (obj.geoPoints) {
+            obj.points = obj.geoPoints.map((ll) => fromLngLat(ll));
+        } else if (obj.geoP1 && obj.geoP2) {
+            const p1 = fromLngLat(obj.geoP1);
+            const p2 = fromLngLat(obj.geoP2);
+            obj.x1 = p1.x; obj.y1 = p1.y;
+            obj.x2 = p2.x; obj.y2 = p2.y;
+        } else if (obj.geoTL && obj.geoBR) {
+            const tl = fromLngLat(obj.geoTL);
+            const br = fromLngLat(obj.geoBR);
+            obj.x = tl.x;
+            obj.y = tl.y;
+            obj.w = br.x - tl.x;
+            obj.h = br.y - tl.y;
+        } else if (obj.geoPos) {
+            const p = fromLngLat(obj.geoPos);
+            obj.x = p.x;
+            obj.y = p.y;
+        }
+    } catch (e) {}
+}
+
+/* =========================================================================
+   GEOMETRY HELPERS, SMOOTHING & SHIFT CURVE SNAP
    ========================================================================= */
 
 function smoothPoints(pts, amountPct) {
@@ -261,7 +386,6 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
     const B = pts[pts.length - 1];
     const chord = Math.hypot(B.x - A.x, B.y - A.y);
 
-    // 1. Closed Loop -> Smooth Ellipse (great for closed lows, area circles, loops)
     if ((isClosedLoop || chord < pathLen * 0.22) && pts.length >= 8) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         pts.forEach((p) => {
@@ -285,7 +409,6 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
         }
     }
 
-    // 2. Straight Line Check -> Crisp straight line A -> B
     let maxDev = 0;
     let peakPt = pts[Math.floor(pts.length / 2)];
     for (let i = 1; i < pts.length - 1; i++) {
@@ -308,7 +431,6 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
         return out;
     }
 
-    // 3. Single Smooth Arc / Trough / Ridge Check -> Quadratic Bezier through peak!
     const ctrlX = 2 * peakPt.x - 0.5 * (A.x + B.x);
     const ctrlY = 2 * peakPt.y - 0.5 * (A.y + B.y);
     const bezPts = [];
@@ -331,12 +453,10 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
         }
         sumErr += best;
     }
-    const avgErr = sumErr / pts.length;
-    if (avgErr < Math.max(14, pathLen * 0.045)) {
+    if (sumErr / pts.length < Math.max(14, pathLen * 0.045)) {
         return bezPts;
     }
 
-    // 4. Multi-Inflection Wave / S-Curve -> Simplified smooth Chaikin spline
     const keyPts = simplifyRDP(pts, Math.max(10, pathLen * 0.028));
     return smoothPoints(keyPts, 100);
 }
@@ -397,6 +517,14 @@ function getObjectBounds(obj) {
             h: Math.max(12, Math.abs(obj.h)) + pad * 2
         };
     }
+    if (obj.type === 'image') {
+        return {
+            x: Math.min(obj.x, obj.x + obj.w),
+            y: Math.min(obj.y, obj.y + obj.h),
+            w: Math.max(16, Math.abs(obj.w)),
+            h: Math.max(16, Math.abs(obj.h))
+        };
+    }
     if (obj.type === 'stamp') {
         const s = Math.max(26, obj.size || 40);
         return { x: obj.x - s * 0.6, y: obj.y - s * 0.6, w: s * 1.2, h: s * 1.2 };
@@ -427,6 +555,21 @@ function hitTestObject(obj, px, py) {
     return px >= b.x - 6 && px <= b.x + b.w + 6 && py >= b.y - 6 && py <= b.y + b.h + 6;
 }
 
+function findTopHitObject(px, py) {
+    // Check non-highlighters first (top-down), then highlighters underneath
+    for (let i = objects.length - 1; i >= 0; i--) {
+        if (objects[i].type !== 'highlighter' && hitTestObject(objects[i], px, py)) {
+            return { obj: objects[i], idx: i };
+        }
+    }
+    for (let i = objects.length - 1; i >= 0; i--) {
+        if (objects[i].type === 'highlighter' && hitTestObject(objects[i], px, py)) {
+            return { obj: objects[i], idx: i };
+        }
+    }
+    return null;
+}
+
 function moveObject(obj, dx, dy) {
     if (obj.points) {
         obj.points.forEach((p) => { p.x += dx; p.y += dy; });
@@ -436,6 +579,7 @@ function moveObject(obj, dx, dy) {
     } else {
         obj.x += dx; obj.y += dy;
     }
+    syncObjectToGeo(obj);
 }
 
 function scaleObject(obj, origBounds, nextBounds) {
@@ -457,6 +601,11 @@ function scaleObject(obj, origBounds, nextBounds) {
         obj.y = nextBounds.y + pad;
         obj.w = Math.max(8, nextBounds.w - pad * 2);
         obj.h = Math.max(8, nextBounds.h - pad * 2);
+    } else if (obj.type === 'image') {
+        obj.x = nextBounds.x;
+        obj.y = nextBounds.y;
+        obj.w = Math.max(16, nextBounds.w);
+        obj.h = Math.max(16, nextBounds.h);
     } else if (obj.type === 'stamp') {
         const avgScale = (sx + sy) * 0.5;
         obj.size = Math.max(18, Math.min(220, Math.round((obj.origSize || obj.size) * avgScale)));
@@ -467,10 +616,11 @@ function scaleObject(obj, origBounds, nextBounds) {
         obj.y = nextBounds.y + (obj.labelBox ? 8 : 4);
         obj.fontSize = Math.max(10, Math.min(140, Math.round((obj.origFontSize || obj.fontSize) * sy)));
     }
+    syncObjectToGeo(obj);
 }
 
 /* =========================================================================
-   UNIVERSAL RENDERING (Supports Multi-Direction Fade & Opacity on ANY Object)
+   UNIVERSAL RENDERING + ALL 10 LEGEND EFFECTS + MULTI-DIRECTION FADE
    ========================================================================= */
 
 function applyDashPattern(c, style, width) {
@@ -492,11 +642,11 @@ function drawWeatherFront(c, obj) {
     const pts = obj.points || [];
     if (pts.length < 2) return;
 
-    const w = Math.max(2, obj.width || 4);
+    const w = Math.max(1.5, obj.width || 4);
     const fType = obj.frontType || 'cold';
     const flip = obj.flipSide || 1;
-    const symSize = Math.max(9, Math.min(26, w * 2.3 + 5));
-    const step = Math.max(26, symSize * 2.2);
+    const symSize = Math.max(7, Math.min(28, w * 2.3 + 4));
+    const step = Math.max(22, symSize * 2.2);
 
     c.save();
     c.lineCap = 'round';
@@ -516,8 +666,7 @@ function drawWeatherFront(c, obj) {
         const segs = resamplePolyline(pts, step);
         c.lineWidth = w;
         for (let i = 0; i < segs.length - 1; i++) {
-            const isCold = i % 2 === 0;
-            c.strokeStyle = isCold ? '#2563eb' : '#dc2626';
+            c.strokeStyle = i % 2 === 0 ? '#2563eb' : '#dc2626';
             c.beginPath();
             c.moveTo(segs[i].x, segs[i].y);
             c.lineTo(segs[i + 1].x, segs[i + 1].y);
@@ -563,7 +712,7 @@ function drawWeatherFront(c, obj) {
             else c.arc(0, 0, symSize * 0.45, 0, Math.PI, false);
             if (openOnly) {
                 c.strokeStyle = color;
-                c.lineWidth = Math.max(1.8, w * 0.75);
+                c.lineWidth = Math.max(1.5, w * 0.75);
                 c.stroke();
             } else {
                 c.closePath();
@@ -572,11 +721,9 @@ function drawWeatherFront(c, obj) {
             }
         };
 
-        if (fType === 'cold') {
-            drawTriangle('#2563eb', flip);
-        } else if (fType === 'warm') {
-            drawSemiCircle('#dc2626', flip, false);
-        } else if (fType === 'stationary') {
+        if (fType === 'cold') drawTriangle('#2563eb', flip);
+        else if (fType === 'warm') drawSemiCircle('#dc2626', flip, false);
+        else if (fType === 'stationary') {
             if (i % 2 === 0) drawTriangle('#2563eb', flip);
             else drawSemiCircle('#dc2626', -flip, false);
         } else if (fType === 'occluded') {
@@ -612,8 +759,8 @@ function drawHatchedArea(c, obj) {
 
     c.globalAlpha = 0.8;
     c.strokeStyle = obj.color;
-    c.lineWidth = Math.max(1.2, (obj.width || 3) * 0.45);
-    const gap = Math.max(9, (obj.width || 3) * 2.2);
+    c.lineWidth = Math.max(1, (obj.width || 3) * 0.45);
+    const gap = Math.max(8, (obj.width || 3) * 2.2);
     const diag = b.w + b.h;
     c.beginPath();
     for (let d = -diag; d < diag * 2; d += gap) {
@@ -624,17 +771,26 @@ function drawHatchedArea(c, obj) {
     c.restore();
 
     c.strokeStyle = obj.color;
-    c.lineWidth = Math.max(1.8, (obj.width || 3) * 0.7);
+    c.lineWidth = Math.max(1.5, (obj.width || 3) * 0.7);
     c.lineJoin = 'round';
     c.stroke();
     c.restore();
 }
 
-function drawTextObject(c, obj) {
+function getObjEffect(obj) {
+    if (obj.effectObj && typeof obj.effectObj === 'object') return obj.effectObj;
+    if (obj.effect && typeof obj.effect === 'string' && obj.effect !== 'none') {
+        return { type: obj.effect, ...(DEFAULT_EFFECT_PRESETS[obj.effect] || {}) };
+    }
+    return { type: 'none' };
+}
+
+function drawTextObject(c, obj, effOverride = null) {
     const fs = obj.fontSize || 20;
     const font = `700 ${fs}px ${obj.fontFamily || "'Roboto', sans-serif"}`;
     const lines = String(obj.text || 'Text').split('\n');
     const lineH = fs * 1.22;
+    const eff = effOverride || getObjEffect(obj);
 
     c.save();
     c.font = font;
@@ -643,52 +799,69 @@ function drawTextObject(c, obj) {
     let maxW = 20;
     lines.forEach((l) => { maxW = Math.max(maxW, c.measureText(l).width); });
 
-    if (obj.labelBox) {
-        const padX = 10;
-        const padY = 6;
+    if (obj.labelBox || eff.type === 'background') {
+        const isBgEff = eff.type === 'background';
+        const padX = isBgEff ? 6 + ((eff.spread ?? 50) / 100) * 14 : 10;
+        const padY = isBgEff ? 4 + ((eff.spread ?? 50) / 100) * 8 : 6;
+        const radius = isBgEff ? ((eff.roundness ?? 50) / 100) * 18 : 6;
         const boxH = lines.length * lineH + padY * 2;
         const isDarkText = ['#0f172a', '#000000', '#111827'].includes((obj.color || '').toLowerCase());
-        c.fillStyle = isDarkText ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.88)';
-        c.strokeStyle = obj.color || '#ffffff';
-        c.lineWidth = 1.5;
+        c.save();
+        c.fillStyle = isBgEff
+            ? hexToRgba(eff.color || '#facc15', (eff.transparency ?? 100) / 100)
+            : (isDarkText ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.88)');
         c.beginPath();
-        c.roundRect(obj.x - padX, obj.y - padY, maxW + padX * 2, boxH, 6);
+        c.roundRect(obj.x - padX, obj.y - padY, maxW + padX * 2, boxH, radius);
         c.fill();
-        c.stroke();
+        if (obj.labelBox && !isBgEff) {
+            c.strokeStyle = obj.color || '#ffffff';
+            c.lineWidth = 1.5;
+            c.stroke();
+        }
+        c.restore();
     }
 
-    const eff = obj.effect || 'none';
-    if (eff === 'drop') {
-        c.shadowColor = 'rgba(0, 0, 0, 0.75)';
-        c.shadowOffsetX = 2;
-        c.shadowOffsetY = 3;
-        c.shadowBlur = 4;
-    } else if (eff === 'glow') {
-        c.shadowColor = obj.color || '#ffffff';
-        c.shadowBlur = 12;
-    } else if (eff === 'neon') {
-        c.shadowColor = obj.color || '#3b82f6';
-        c.shadowBlur = 18;
-    }
+    const rad = ((eff.direction ?? -45) * Math.PI) / 180;
+    const dist = ((eff.offset ?? 20) / 100) * Math.max(12, fs * 0.55);
+    const ox = Math.cos(rad) * dist;
+    const oy = -Math.sin(rad) * dist;
 
     lines.forEach((line, idx) => {
         const ly = obj.y + idx * lineH;
-        if (eff === 'echo') {
+
+        if (eff.type === 'echo') {
             c.save();
-            c.globalAlpha = 0.35;
-            c.fillStyle = obj.color;
-            c.fillText(line, obj.x + 3, ly + 3);
+            c.globalAlpha = 0.45;
+            c.fillStyle = eff.color || obj.color;
+            c.fillText(line, obj.x + ox, ly + oy);
+            c.globalAlpha = 0.2;
+            c.fillText(line, obj.x + ox * 2, ly + oy * 2);
+            c.restore();
+        } else if (eff.type === 'glitch') {
+            c.save();
+            c.fillStyle = eff.color || '#ff00ff';
+            c.fillText(line, obj.x + ox, ly + oy);
+            c.fillStyle = eff.color2 || '#00ffff';
+            c.fillText(line, obj.x - ox, ly - oy);
+            c.restore();
+        } else if (eff.type === 'splice') {
+            c.save();
+            c.fillStyle = eff.color || '#6b7280';
+            c.fillText(line, obj.x + ox, ly + oy);
             c.restore();
         }
-        if (eff === 'outline') {
-            c.strokeStyle = ['#ffffff', '#f8fafc'].includes((obj.color || '').toLowerCase()) ? '#0f172a' : '#ffffff';
-            c.lineWidth = Math.max(2.5, fs * 0.14);
+
+        if (eff.type === 'outline') {
+            c.strokeStyle = eff.color || '#000000';
+            c.lineWidth = Math.max(1.5, ((eff.thickness ?? 50) / 100) * fs * 0.28);
             c.lineJoin = 'round';
             c.strokeText(line, obj.x, ly);
         }
-        if (eff === 'hollow') {
+
+        if (eff.type === 'hollow' || eff.type === 'splice') {
             c.strokeStyle = obj.color;
-            c.lineWidth = Math.max(1.5, fs * 0.08);
+            c.lineWidth = Math.max(1, ((eff.thickness ?? 50) / 100) * fs * 0.14);
+            c.lineJoin = 'round';
             c.strokeText(line, obj.x, ly);
         } else {
             c.fillStyle = obj.color;
@@ -712,6 +885,13 @@ function drawObjectGeometry(c, obj) {
         drawTextObject(c, obj);
         return;
     }
+    if (obj.type === 'image') {
+        const img = ensureImageLoaded(obj);
+        if (img && img.complete && img.naturalWidth > 0) {
+            c.drawImage(img, obj.x, obj.y, obj.w, obj.h);
+        }
+        return;
+    }
 
     c.save();
     c.strokeStyle = obj.color;
@@ -731,7 +911,7 @@ function drawObjectGeometry(c, obj) {
         c.stroke();
         if (obj.type === 'arrow') {
             const ang = Math.atan2(obj.y2 - obj.y1, obj.x2 - obj.x1);
-            const headLen = Math.max(11, (obj.width || 4) * 2.8 + 4);
+            const headLen = Math.max(10, (obj.width || 4) * 2.8 + 4);
             c.setLineDash([]);
             c.beginPath();
             c.moveTo(obj.x2, obj.y2);
@@ -754,13 +934,24 @@ function drawObjectGeometry(c, obj) {
         } else {
             c.rect(x, y, w, h);
         }
-        if (obj.fill) {
+
+        const fCol = obj.fillColor || obj.color;
+        const fOp = obj.fillOpacity !== undefined ? obj.fillOpacity : (obj.fill ? 0.25 : 0);
+        const sCol = obj.strokeColor || obj.color;
+        const sOp = obj.strokeOpacity !== undefined ? obj.strokeOpacity : 1.0;
+
+        if (fOp > 0.01) {
             c.save();
-            c.globalAlpha = 0.25;
+            c.fillStyle = hexToRgba(fCol, fOp);
             c.fill();
             c.restore();
         }
-        c.stroke();
+        if (sOp > 0.01 && (obj.width || 4) > 0) {
+            c.save();
+            c.strokeStyle = hexToRgba(sCol, sOp);
+            c.stroke();
+            c.restore();
+        }
     } else if (obj.type === 'stamp') {
         const s = obj.size || 40;
         const isHigh = obj.stampType === 'H';
@@ -768,7 +959,7 @@ function drawObjectGeometry(c, obj) {
         c.font = `900 ${s}px 'Inter', 'Roboto', sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.lineWidth = Math.max(3, s * 0.14);
+        c.lineWidth = Math.max(2.5, s * 0.14);
         c.strokeStyle = '#ffffff';
         c.strokeText(obj.stampType, obj.x, obj.y);
         c.fillStyle = col;
@@ -784,15 +975,48 @@ function getNormalizedFadeDirs(obj) {
     return [];
 }
 
+function applyCanvasShadowEffect(targetCtx, obj) {
+    const eff = getObjEffect(obj);
+    if (!eff || eff.type === 'none') return;
+
+    if (eff.type === 'drop') {
+        const rad = ((eff.direction ?? -45) * Math.PI) / 180;
+        const dist = ((eff.offset ?? 20) / 100) * 28;
+        targetCtx.shadowColor = hexToRgba(eff.color || '#000000', (eff.transparency ?? 50) / 100);
+        targetCtx.shadowBlur = ((eff.blur ?? 10) / 100) * 36;
+        targetCtx.shadowOffsetX = Math.cos(rad) * dist;
+        targetCtx.shadowOffsetY = -Math.sin(rad) * dist;
+    } else if (eff.type === 'glow' || eff.type === 'neon') {
+        const inten = (eff.intensity ?? 45) / 100;
+        targetCtx.shadowColor = eff.color || obj.color || '#3b82f6';
+        targetCtx.shadowBlur = 4 + inten * 30;
+        targetCtx.shadowOffsetX = 0;
+        targetCtx.shadowOffsetY = 0;
+    }
+}
+
 function drawObject(obj) {
     if (!obj) return;
 
     const fadeDirs = getNormalizedFadeDirs(obj);
     const opacity = Number.isFinite(obj.opacity) ? obj.opacity : (obj.type === 'highlighter' ? 0.45 : 1.0);
+    const eff = getObjEffect(obj);
     const needsScratch = obj.type === 'highlighter' || fadeDirs.length > 0 || opacity < 0.999;
 
     if (!needsScratch) {
+        ctx.save();
+        if (obj.type !== 'text' && eff.type === 'echo') {
+            const rad = ((eff.direction ?? -52) * Math.PI) / 180;
+            const dist = ((eff.offset ?? 13) / 100) * 24;
+            ctx.save();
+            ctx.globalAlpha = 0.38;
+            ctx.translate(Math.cos(rad) * dist, -Math.sin(rad) * dist);
+            drawObjectGeometry(ctx, obj);
+            ctx.restore();
+        }
+        applyCanvasShadowEffect(ctx, obj);
         drawObjectGeometry(ctx, obj);
+        ctx.restore();
         return;
     }
 
@@ -814,7 +1038,6 @@ function drawObject(obj) {
     sc.globalCompositeOperation = 'source-over';
     drawObjectGeometry(sc, obj);
 
-    // Apply multi-direction alpha masks via multiplicative destination-in passes!
     if (fadeDirs.length > 0) {
         const b = getObjectBounds(obj);
         if (b) {
@@ -829,7 +1052,6 @@ function drawObject(obj) {
             fadeDirs.forEach((dir) => {
                 let grad = null;
                 if (dir === 'middle') {
-                    // Bright in middle, fades smoothly outward toward outer edges
                     const cx = b.x + b.w / 2;
                     const cy = b.y + b.h / 2;
                     const reach = Math.max(0.18, 1.15 - spd * 0.85);
@@ -838,7 +1060,6 @@ function drawObject(obj) {
                     grad.addColorStop(0, 'rgba(0,0,0,1)');
                     grad.addColorStop(1, 'rgba(0,0,0,0)');
                 } else if (dir === 'top') {
-                    // Fades out from the top edge inward (0 at top -> 1 inward)
                     const depth = hasTopAndBot ? Math.max(0.12, 0.5 - spd * 0.36) : Math.max(0.15, 1.0 - spd * 0.82);
                     grad = sc.createLinearGradient(0, b.y, 0, b.y + b.h * depth);
                     grad.addColorStop(0, 'rgba(0,0,0,0)');
@@ -870,6 +1091,7 @@ function drawObject(obj) {
 
     ctx.save();
     ctx.globalAlpha = Math.max(0.05, Math.min(1.0, opacity));
+    applyCanvasShadowEffect(ctx, obj);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(scratchCanvas, 0, 0);
     ctx.restore();
@@ -915,8 +1137,22 @@ function redrawAll() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    objects.forEach((obj) => drawObject(obj));
-    if (activeDraft) drawObject(activeDraft);
+    // Re-project every geo-anchored object to the current map viewport/zoom!
+    const activeDragId = (interaction?.kind === 'move' || interaction?.kind === 'resize') ? interaction.obj?.id : null;
+    objects.forEach((obj) => {
+        if (obj.id !== activeDragId) projectObjectFromGeo(obj);
+    });
+
+    // 🌟 2-Pass Render: Highlighters ALWAYS draw behind everything else!
+    objects.forEach((obj) => {
+        if (obj.type === 'highlighter') drawObject(obj);
+    });
+    if (activeDraft?.type === 'highlighter') drawObject(activeDraft);
+
+    objects.forEach((obj) => {
+        if (obj.type !== 'highlighter') drawObject(obj);
+    });
+    if (activeDraft && activeDraft.type !== 'highlighter') drawObject(activeDraft);
 
     if (drawModeActive && selectedObjId) {
         const sel = objects.find((o) => o.id === selectedObjId);
@@ -925,7 +1161,195 @@ function redrawAll() {
 }
 
 /* =========================================================================
-   INLINE TEXT INPUT (Click or Double-Click to Type)
+   RIGHT-CLICK CONTEXT MENU (Order + Full Legend Effects Picker)
+   ========================================================================= */
+
+function reorderDrawObject(objId, action) {
+    const obj = objects.find((o) => o.id === objId);
+    if (!obj) return;
+
+    const isHl = obj.type === 'highlighter';
+    const group = objects.filter((o) => (o.type === 'highlighter') === isHl);
+    const other = objects.filter((o) => (o.type === 'highlighter') !== isHl);
+    const idx = group.findIndex((o) => o.id === objId);
+    if (idx === -1) return;
+
+    if (action === 'front') {
+        group.splice(idx, 1);
+        group.push(obj);
+    } else if (action === 'back') {
+        group.splice(idx, 1);
+        group.unshift(obj);
+    } else if (action === 'forward' && idx < group.length - 1) {
+        [group[idx], group[idx + 1]] = [group[idx + 1], group[idx]];
+    } else if (action === 'backward' && idx > 0) {
+        [group[idx], group[idx - 1]] = [group[idx - 1], group[idx]];
+    }
+
+    objects = isHl ? [...group, ...other] : [...other, ...group];
+    pushUndoSnapshot();
+    redrawAll();
+}
+
+function hideDrawContextMenu() {
+    if (ctxMenuEl) ctxMenuEl.style.display = 'none';
+}
+
+function showDrawContextMenu(clientX, clientY, obj, openEffectsDirectly = false) {
+    if (!obj || !drawModeActive) return;
+    selectedObjId = obj.id;
+    redrawAll();
+    renderOptionsStrip();
+
+    if (!ctxMenuEl) {
+        ctxMenuEl = document.createElement('div');
+        ctxMenuEl.id = 'draw-context-menu';
+        ctxMenuEl.className = 'legend-context-menu draw-context-menu';
+        document.body.appendChild(ctxMenuEl);
+        ctxMenuEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+
+    let subPanel = openEffectsDirectly ? 'effects' : 'root'; // 'root' | 'order' | 'effects'
+
+    const renderMenu = () => {
+        const eff = getObjEffect(obj);
+        if (subPanel === 'order') {
+            ctxMenuEl.innerHTML = `
+                <button type="button" class="legend-ctx-item is-back-row" data-sub="root">← Order</button>
+                <button type="button" class="legend-ctx-item" data-order="front">Bring to front</button>
+                <button type="button" class="legend-ctx-item" data-order="forward">Bring forward</button>
+                <button type="button" class="legend-ctx-item" data-order="backward">Send backward</button>
+                <button type="button" class="legend-ctx-item" data-order="back">Send to back</button>
+            `;
+        } else if (subPanel === 'effects') {
+            const avail = obj.type === 'text'
+                ? ALL_EFFECT_TYPES
+                : ALL_EFFECT_TYPES.filter((e) => ['none', 'drop', 'glow', 'echo'].includes(e.id));
+
+            let slidersHtml = '';
+            if (eff.type === 'drop') {
+                slidersHtml = `
+                    <label class="draw-ctx-slider-row"><span>Offset</span><input type="range" min="0" max="100" value="${eff.offset ?? 20}" data-eff-p="offset"></label>
+                    <label class="draw-ctx-slider-row"><span>Blur</span><input type="range" min="0" max="100" value="${eff.blur ?? 10}" data-eff-p="blur"></label>
+                    <label class="draw-ctx-slider-row"><span>Opacity</span><input type="range" min="0" max="100" value="${eff.transparency ?? 50}" data-eff-p="transparency"></label>
+                    <label class="draw-ctx-slider-row"><span>Color</span><input type="color" value="${eff.color || '#000000'}" data-eff-c="color"></label>
+                `;
+            } else if (eff.type === 'glow' || eff.type === 'neon') {
+                slidersHtml = `
+                    <label class="draw-ctx-slider-row"><span>Intensity</span><input type="range" min="0" max="100" value="${eff.intensity ?? 45}" data-eff-p="intensity"></label>
+                    <label class="draw-ctx-slider-row"><span>Color</span><input type="color" value="${eff.color || '#3b82f6'}" data-eff-c="color"></label>
+                `;
+            } else if (eff.type === 'echo') {
+                slidersHtml = `
+                    <label class="draw-ctx-slider-row"><span>Offset</span><input type="range" min="0" max="100" value="${eff.offset ?? 13}" data-eff-p="offset"></label>
+                    <label class="draw-ctx-slider-row"><span>Color</span><input type="color" value="${eff.color || '#000000'}" data-eff-c="color"></label>
+                `;
+            } else if (eff.type === 'outline' || eff.type === 'hollow' || eff.type === 'splice') {
+                slidersHtml = `
+                    <label class="draw-ctx-slider-row"><span>Thick</span><input type="range" min="0" max="100" value="${eff.thickness ?? 50}" data-eff-p="thickness"></label>
+                    ${eff.type !== 'hollow' ? `<label class="draw-ctx-slider-row"><span>Color</span><input type="color" value="${eff.color || '#000000'}" data-eff-c="color"></label>` : ''}
+                `;
+            } else if (eff.type === 'background') {
+                slidersHtml = `
+                    <label class="draw-ctx-slider-row"><span>Spread</span><input type="range" min="0" max="100" value="${eff.spread ?? 50}" data-eff-p="spread"></label>
+                    <label class="draw-ctx-slider-row"><span>Round</span><input type="range" min="0" max="100" value="${eff.roundness ?? 50}" data-eff-p="roundness"></label>
+                    <label class="draw-ctx-slider-row"><span>Color</span><input type="color" value="${eff.color || '#facc15'}" data-eff-c="color"></label>
+                `;
+            }
+
+            ctxMenuEl.innerHTML = `
+                <button type="button" class="legend-ctx-item is-back-row" data-sub="root">← Effects</button>
+                <div class="draw-ctx-eff-grid">
+                    ${avail.map((ef) => `
+                        <button type="button" class="draw-ctx-eff-btn ${eff.type === ef.id ? 'active' : ''}" data-pick-eff="${ef.id}">${ef.label}</button>
+                    `).join('')}
+                </div>
+                ${slidersHtml ? `<div class="draw-ctx-sliders">${slidersHtml}</div>` : ''}
+            `;
+        } else {
+            ctxMenuEl.innerHTML = `
+                <button type="button" class="legend-ctx-item" data-sub="order">
+                    <span>Order</span><span style="margin-left:auto;opacity:0.6;">▸</span>
+                </button>
+                <button type="button" class="legend-ctx-item" data-sub="effects">
+                    <span>Effects…</span><span style="margin-left:auto;opacity:0.6;">▸</span>
+                </button>
+                <button type="button" class="legend-ctx-item is-danger-item" data-del="1">
+                    <span>Delete</span>
+                </button>
+            `;
+        }
+
+        ctxMenuEl.querySelectorAll('[data-sub]').forEach((b) => {
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                subPanel = b.dataset.sub;
+                renderMenu();
+            });
+        });
+
+        ctxMenuEl.querySelectorAll('[data-order]').forEach((b) => {
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                reorderDrawObject(obj.id, b.dataset.order);
+                hideDrawContextMenu();
+            });
+        });
+
+        ctxMenuEl.querySelector('[data-del]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            objects = objects.filter((o) => o.id !== obj.id);
+            selectedObjId = null;
+            pushUndoSnapshot();
+            redrawAll();
+            renderOptionsStrip();
+            hideDrawContextMenu();
+        });
+
+        ctxMenuEl.querySelectorAll('[data-pick-eff]').forEach((b) => {
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const type = b.dataset.pickEff;
+                obj.effectObj = { type, ...(DEFAULT_EFFECT_PRESETS[type] || {}) };
+                pushUndoSnapshot();
+                redrawAll();
+                renderMenu();
+            });
+        });
+
+        ctxMenuEl.querySelectorAll('[data-eff-p]').forEach((inp) => {
+            inp.addEventListener('input', (e) => {
+                const prop = e.target.dataset.effP;
+                obj.effectObj = { ...(getObjEffect(obj)), [prop]: parseFloat(e.target.value) };
+                redrawAll();
+            });
+            inp.addEventListener('change', () => pushUndoSnapshot());
+        });
+
+        ctxMenuEl.querySelectorAll('[data-eff-c]').forEach((inp) => {
+            inp.addEventListener('input', (e) => {
+                const prop = e.target.dataset.effC;
+                obj.effectObj = { ...(getObjEffect(obj)), [prop]: e.target.value };
+                redrawAll();
+            });
+            inp.addEventListener('change', () => pushUndoSnapshot());
+        });
+    };
+
+    renderMenu();
+    ctxMenuEl.style.display = 'flex';
+
+    const z = getCssZoomFactor();
+    const menuW = ctxMenuEl.offsetWidth || 210;
+    const menuH = ctxMenuEl.offsetHeight || 190;
+    const cx = Math.max(8, Math.min((window.innerWidth / z) - menuW - 8, clientX / z));
+    const cy = Math.max(8, Math.min((window.innerHeight / z) - menuH - 8, clientY / z));
+    ctxMenuEl.style.left = `${Math.round(cx)}px`;
+    ctxMenuEl.style.top = `${Math.round(cy)}px`;
+}
+
+/* =========================================================================
+   INLINE TEXT INPUT
    ========================================================================= */
 
 function closeInlineTextInput(commit = true) {
@@ -952,11 +1376,12 @@ function closeInlineTextInput(commit = true) {
                 fontFamily: textFont,
                 fontSize: textSize,
                 labelBox: textLabelBox,
-                effect: textEffect,
+                effectObj: { ...textEffectObj },
                 opacity: activeOpacity,
                 fadeDirs: [...activeFadeDirs],
                 fadeSpeed: activeFadeSpeed
             };
+            syncObjectToGeo(newObj);
             objects.push(newObj);
             selectedObjId = newObj.id;
         }
@@ -968,8 +1393,6 @@ function closeInlineTextInput(commit = true) {
 
 function openInlineTextInput(x, y, existingObj = null) {
     closeInlineTextInput(true);
-    const z = getCssZoomFactor();
-
     const inp = document.createElement('input');
     inp.type = 'text';
     inp.className = 'draw-inline-text-input';
@@ -978,8 +1401,8 @@ function openInlineTextInput(x, y, existingObj = null) {
     inp.dataset.targetId = existingObj ? existingObj.id : '';
     inp.dataset.x = String(existingObj ? existingObj.x : x);
     inp.dataset.y = String(existingObj ? existingObj.y : y);
-    inp.style.left = `${Math.round((existingObj ? existingObj.x : x) * z) / z}px`;
-    inp.style.top = `${Math.round((existingObj ? existingObj.y : y) * z) / z}px`;
+    inp.style.left = `${Math.round(existingObj ? existingObj.x : x)}px`;
+    inp.style.top = `${Math.round(existingObj ? existingObj.y : y)}px`;
     inp.style.fontFamily = existingObj ? existingObj.fontFamily : textFont;
     inp.style.fontSize = `${existingObj ? existingObj.fontSize : textSize}px`;
     inp.style.color = existingObj ? existingObj.color : activeColor;
@@ -1024,7 +1447,7 @@ function renderOptionsStrip() {
     const selObj = selectedObjId ? objects.find((o) => o.id === selectedObjId) : null;
     const contextTool = selObj ? selObj.type : activeTool;
     const isHighlighter = contextTool === 'highlighter';
-    const canFade = contextTool !== 'eraser' && !(contextTool === 'select' && !selObj);
+    const canFade = contextTool !== 'eraser' && contextTool !== 'pan' && !(contextTool === 'select' && !selObj);
 
     const curDirs = selObj ? getNormalizedFadeDirs(selObj) : activeFadeDirs;
     const curOp = Math.round((selObj ? (selObj.opacity ?? (isHighlighter ? 0.45 : 1)) : (isHighlighter ? hlOpacity : activeOpacity)) * 100);
@@ -1033,7 +1456,6 @@ function renderOptionsStrip() {
 
     let html = '';
 
-    // Show Custom 1–80px Thickness Slider whenever 4th size button is open
     if (customWidthOpen) {
         html += `
             <div class="draw-opt-group">
@@ -1056,9 +1478,7 @@ function renderOptionsStrip() {
                     </button>
                 `).join('')}
                 <span class="draw-opt-sep"></span>
-                <button type="button" id="btn-front-flip" class="draw-opt-pill">
-                    <span>↺ Flip side</span>
-                </button>
+                <button type="button" id="btn-front-flip" class="draw-opt-pill"><span>↺ Flip side</span></button>
             </div>
         `;
     } else if (contextTool === 'pen' || contextTool === 'line' || contextTool === 'arrow') {
@@ -1081,26 +1501,38 @@ function renderOptionsStrip() {
         `;
     } else if (contextTool === 'shape') {
         const curShape = selObj ? selObj.shapeType : shapeType;
-        const curFill = selObj ? selObj.fill : shapeFill;
+        const curFillCol = selObj ? (selObj.fillColor || selObj.color) : shapeFillColor;
+        const curFillOp = Math.round((selObj ? (selObj.fillOpacity ?? 0.25) : shapeFillOpacity) * 100);
+        const curStrokeCol = selObj ? (selObj.strokeColor || selObj.color) : shapeStrokeColor;
+        const curStrokeOp = Math.round((selObj ? (selObj.strokeOpacity ?? 1) : shapeStrokeOpacity) * 100);
+
         html += `
             <div class="draw-opt-group">
                 <span class="draw-opt-kicker">SHAPE</span>
                 ${[
-                    { id: 'rect', label: 'Rectangle' },
+                    { id: 'rect', label: 'Rect' },
                     { id: 'circle', label: 'Circle' },
-                    { id: 'triangle', label: 'Triangle' }
+                    { id: 'triangle', label: 'Tri' }
                 ].map((sh) => `
                     <button type="button" class="draw-opt-pill ${curShape === sh.id ? 'active' : ''}" data-shape-type="${sh.id}">${sh.label}</button>
                 `).join('')}
                 <span class="draw-opt-sep"></span>
-                <button type="button" id="btn-shape-fill" class="draw-opt-pill ${curFill ? 'active' : ''}">Fill</button>
+                <span class="draw-opt-label">Fill</span>
+                <input id="draw-shape-fill-col" class="draw-opt-color" type="color" value="${curFillCol}" title="Fill Color" />
+                <input id="draw-shape-fill-op" class="draw-opt-slider" type="range" min="0" max="100" step="5" value="${curFillOp}" title="Fill Opacity" />
+                <span id="draw-shape-fill-op-val" class="draw-opt-val">${curFillOp}%</span>
+                <span class="draw-opt-sep"></span>
+                <span class="draw-opt-label">Line</span>
+                <input id="draw-shape-stroke-col" class="draw-opt-color" type="color" value="${curStrokeCol}" title="Outline Color" />
+                <input id="draw-shape-stroke-op" class="draw-opt-slider" type="range" min="0" max="100" step="5" value="${curStrokeOp}" title="Outline Opacity" />
+                <span id="draw-shape-stroke-op-val" class="draw-opt-val">${curStrokeOp}%</span>
             </div>
         `;
     } else if (contextTool === 'text') {
         const curFont = selObj ? selObj.fontFamily : textFont;
-        const curSize = selObj ? selObj.fontSize : textSize;
+        const curSize = selObj ? Math.round(selObj.baseFontSize || selObj.fontSize || 20) : textSize;
         const curBox = selObj ? selObj.labelBox : textLabelBox;
-        const curEff = selObj ? (selObj.effect || 'none') : textEffect;
+        const curEff = selObj ? getObjEffect(selObj) : textEffectObj;
         html += `
             <div class="draw-opt-group">
                 <span class="draw-opt-kicker">TEXT</span>
@@ -1109,18 +1541,17 @@ function renderOptionsStrip() {
                 </select>
                 <input id="draw-text-size" class="draw-opt-num" type="number" min="10" max="120" value="${curSize}" />
                 <button type="button" id="btn-draw-label-box" class="draw-opt-pill ${curBox ? 'active' : ''}">Label Box</button>
-                <button type="button" id="btn-draw-text-effects" class="draw-opt-pill ${effectsMenuOpen || curEff !== 'none' ? 'active' : ''}">Effects…</button>
-                ${effectsMenuOpen ? `
+                <button type="button" id="btn-draw-text-effects" class="draw-opt-pill ${effectsPanelOpen || curEff.type !== 'none' ? 'active' : ''}">Effects…</button>
+                ${effectsPanelOpen ? `
                     <span class="draw-opt-sep"></span>
-                    ${TEXT_EFFECTS.map((ef) => `
-                        <button type="button" class="draw-opt-pill ${curEff === ef.id ? 'active' : ''}" data-text-effect="${ef.id}">${ef.label}</button>
+                    ${ALL_EFFECT_TYPES.map((ef) => `
+                        <button type="button" class="draw-opt-pill ${curEff.type === ef.id ? 'active' : ''}" data-text-effect="${ef.id}">${ef.label}</button>
                     `).join('')}
                 ` : ''}
             </div>
         `;
     }
 
-    // Universal Opacity & Multi-Direction Fade Controls
     if (canFade) {
         if (!isHighlighter) {
             html += `
@@ -1168,7 +1599,7 @@ function renderOptionsStrip() {
     optionsStripEl.style.display = 'flex';
     optionsStripEl.innerHTML = html;
 
-    // Bind Option Listeners
+    // Custom Width Slider
     const cwSlider = optionsStripEl.querySelector('#draw-custom-width-slider');
     cwSlider?.addEventListener('input', (e) => {
         const v = parseInt(e.target.value, 10);
@@ -1177,16 +1608,16 @@ function renderOptionsStrip() {
         const vEl = optionsStripEl.querySelector('#draw-custom-width-val');
         if (vEl) vEl.textContent = `${v}px`;
         if (selObj && selObj.type !== 'text') {
-            if (selObj.type === 'stamp') selObj.size = Math.max(20, v * 2);
-            else selObj.width = v;
+            if (selObj.type === 'stamp') { selObj.size = Math.max(20, v * 2); selObj.baseSize = selObj.size; }
+            else { selObj.width = v; selObj.baseWidth = v; }
+            syncObjectToGeo(selObj);
             redrawAll();
         }
         renderToolbar(false);
     });
-    cwSlider?.addEventListener('change', () => {
-        if (selObj) pushUndoSnapshot();
-    });
+    cwSlider?.addEventListener('change', () => { if (selObj) pushUndoSnapshot(); });
 
+    // Front options
     optionsStripEl.querySelectorAll('[data-front-type]').forEach((btn) => {
         btn.addEventListener('click', () => {
             frontType = btn.dataset.frontType;
@@ -1208,6 +1639,7 @@ function renderOptionsStrip() {
         }
     });
 
+    // Stroke style & smoothing
     optionsStripEl.querySelectorAll('[data-stroke-style]').forEach((btn) => {
         btn.addEventListener('click', () => {
             strokeStyle = btn.dataset.strokeStyle;
@@ -1220,13 +1652,13 @@ function renderOptionsStrip() {
         });
     });
 
-    const smoothEl = optionsStripEl.querySelector('#draw-smooth-slider');
-    smoothEl?.addEventListener('input', (e) => {
+    optionsStripEl.querySelector('#draw-smooth-slider')?.addEventListener('input', (e) => {
         strokeSmoothing = parseInt(e.target.value, 10);
         const valEl = optionsStripEl.querySelector('#draw-smooth-val');
         if (valEl) valEl.textContent = `${strokeSmoothing}%`;
     });
 
+    // Shape type, dual Fill & Outline color + opacity
     optionsStripEl.querySelectorAll('[data-shape-type]').forEach((btn) => {
         btn.addEventListener('click', () => {
             shapeType = btn.dataset.shapeType;
@@ -1239,16 +1671,37 @@ function renderOptionsStrip() {
         });
     });
 
-    optionsStripEl.querySelector('#btn-shape-fill')?.addEventListener('click', () => {
-        shapeFill = !shapeFill;
-        if (selObj?.type === 'shape') {
-            selObj.fill = shapeFill;
-            pushUndoSnapshot();
-            redrawAll();
-        }
-        renderOptionsStrip();
+    optionsStripEl.querySelector('#draw-shape-fill-col')?.addEventListener('input', (e) => {
+        shapeFillColor = e.target.value;
+        if (selObj?.type === 'shape') { selObj.fillColor = shapeFillColor; redrawAll(); }
     });
+    optionsStripEl.querySelector('#draw-shape-fill-col')?.addEventListener('change', () => { if (selObj?.type === 'shape') pushUndoSnapshot(); });
 
+    optionsStripEl.querySelector('#draw-shape-fill-op')?.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        shapeFillOpacity = pct / 100;
+        const vEl = optionsStripEl.querySelector('#draw-shape-fill-op-val');
+        if (vEl) vEl.textContent = `${pct}%`;
+        if (selObj?.type === 'shape') { selObj.fillOpacity = shapeFillOpacity; redrawAll(); }
+    });
+    optionsStripEl.querySelector('#draw-shape-fill-op')?.addEventListener('change', () => { if (selObj?.type === 'shape') pushUndoSnapshot(); });
+
+    optionsStripEl.querySelector('#draw-shape-stroke-col')?.addEventListener('input', (e) => {
+        shapeStrokeColor = e.target.value;
+        if (selObj?.type === 'shape') { selObj.strokeColor = shapeStrokeColor; redrawAll(); }
+    });
+    optionsStripEl.querySelector('#draw-shape-stroke-col')?.addEventListener('change', () => { if (selObj?.type === 'shape') pushUndoSnapshot(); });
+
+    optionsStripEl.querySelector('#draw-shape-stroke-op')?.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        shapeStrokeOpacity = pct / 100;
+        const vEl = optionsStripEl.querySelector('#draw-shape-stroke-op-val');
+        if (vEl) vEl.textContent = `${pct}%`;
+        if (selObj?.type === 'shape') { selObj.strokeOpacity = shapeStrokeOpacity; redrawAll(); }
+    });
+    optionsStripEl.querySelector('#draw-shape-stroke-op')?.addEventListener('change', () => { if (selObj?.type === 'shape') pushUndoSnapshot(); });
+
+    // Universal Fade & Opacity
     optionsStripEl.querySelector('#btn-toggle-universal-fade')?.addEventListener('click', () => {
         fadePanelOpen = !fadePanelOpen;
         renderOptionsStrip();
@@ -1261,26 +1714,17 @@ function renderOptionsStrip() {
         else activeOpacity = pct / 100;
         const valEl = optionsStripEl.querySelector('#draw-hl-opacity-val');
         if (valEl) valEl.textContent = `${pct}%`;
-        if (selObj) {
-            selObj.opacity = pct / 100;
-            redrawAll();
-        }
+        if (selObj) { selObj.opacity = pct / 100; redrawAll(); }
     });
     hlOpEl?.addEventListener('change', () => { if (selObj) pushUndoSnapshot(); });
 
-    // Multi-Select Fade Direction Toggles
     optionsStripEl.querySelectorAll('[data-hl-fade]').forEach((btn) => {
         btn.addEventListener('click', () => {
             const dir = btn.dataset.hlFade;
             const targetArr = selObj ? [...getNormalizedFadeDirs(selObj)] : [...activeFadeDirs];
-            let nextArr;
-            if (dir === 'none') {
-                nextArr = [];
-            } else if (targetArr.includes(dir)) {
-                nextArr = targetArr.filter((d) => d !== dir);
-            } else {
-                nextArr = [...targetArr, dir];
-            }
+            const nextArr = dir === 'none'
+                ? []
+                : (targetArr.includes(dir) ? targetArr.filter((d) => d !== dir) : [...targetArr, dir]);
 
             if (selObj) {
                 selObj.fadeDirs = nextArr;
@@ -1300,13 +1744,11 @@ function renderOptionsStrip() {
         activeFadeSpeed = pct / 100;
         const valEl = optionsStripEl.querySelector('#draw-hl-speed-val');
         if (valEl) valEl.textContent = `${pct}%`;
-        if (selObj) {
-            selObj.fadeSpeed = activeFadeSpeed;
-            redrawAll();
-        }
+        if (selObj) { selObj.fadeSpeed = activeFadeSpeed; redrawAll(); }
     });
     hlSpdEl?.addEventListener('change', () => { if (selObj) pushUndoSnapshot(); });
 
+    // Text Options
     optionsStripEl.querySelector('#draw-text-font')?.addEventListener('change', (e) => {
         textFont = e.target.value;
         if (selObj?.type === 'text') {
@@ -1322,6 +1764,8 @@ function renderOptionsStrip() {
         textSize = Math.min(120, val);
         if (selObj?.type === 'text') {
             selObj.fontSize = textSize;
+            selObj.baseFontSize = textSize;
+            syncObjectToGeo(selObj);
             redrawAll();
         }
     });
@@ -1337,15 +1781,17 @@ function renderOptionsStrip() {
     });
 
     optionsStripEl.querySelector('#btn-draw-text-effects')?.addEventListener('click', () => {
-        effectsMenuOpen = !effectsMenuOpen;
+        effectsPanelOpen = !effectsPanelOpen;
         renderOptionsStrip();
     });
 
     optionsStripEl.querySelectorAll('[data-text-effect]').forEach((btn) => {
         btn.addEventListener('click', () => {
-            textEffect = btn.dataset.textEffect;
+            const type = btn.dataset.textEffect;
+            const effObj = { type, ...(DEFAULT_EFFECT_PRESETS[type] || {}) };
+            textEffectObj = effObj;
             if (selObj?.type === 'text') {
-                selObj.effect = textEffect;
+                selObj.effectObj = effObj;
                 pushUndoSnapshot();
                 redrawAll();
             }
@@ -1360,15 +1806,18 @@ function renderToolbar(refreshStrip = true) {
     const isPresetColor = PRESET_COLORS.some((c) => c.hex.toLowerCase() === activeColor.toLowerCase());
 
     toolbarEl.innerHTML = `
-        <!-- Group 1: Basic Tools -->
+        <!-- Group 1: Move Map + Basic Tools + Image Uploader -->
         <div class="draw-bar-group">
-            <button type="button" class="draw-tool-btn ${activeTool === 'select' ? 'active' : ''}" data-tool="select" title="Select & Move">
+            <button type="button" class="draw-tool-btn ${activeTool === 'pan' ? 'active' : ''}" data-tool="pan" title="Move / Zoom Map">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8l5.3 5.3A4 4 0 0 0 9.8 22H16a4 4 0 0 0 4-4v-5a2 2 0 0 0-2-2z"/></svg>
+            </button>
+            <button type="button" class="draw-tool-btn ${activeTool === 'select' ? 'active' : ''}" data-tool="select" title="Select, Move & Resize (Right-click for Order/Effects)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 3l7.2 17 2.6-6.2L20 11.2 4 3z"/></svg>
             </button>
             <button type="button" class="draw-tool-btn ${activeTool === 'pen' ? 'active' : ''}" data-tool="pen" title="Pen (Hold Shift to snap smooth curve/line)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
             </button>
-            <button type="button" class="draw-tool-btn ${activeTool === 'highlighter' ? 'active' : ''}" data-tool="highlighter" title="Highlighter">
+            <button type="button" class="draw-tool-btn ${activeTool === 'highlighter' ? 'active' : ''}" data-tool="highlighter" title="Highlighter (Always behind objects)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
             </button>
             <button type="button" class="draw-tool-btn ${activeTool === 'line' ? 'active' : ''}" data-tool="line" title="Line">
@@ -1382,6 +1831,9 @@ function renderToolbar(refreshStrip = true) {
             </button>
             <button type="button" class="draw-tool-btn ${activeTool === 'text' ? 'active' : ''}" data-tool="text" title="Text">
                 <span class="draw-text-glyph">T</span>
+            </button>
+            <button type="button" id="btn-draw-upload-img" class="draw-tool-btn" title="Upload Image">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             </button>
             <button type="button" class="draw-tool-btn ${activeTool === 'eraser' ? 'active' : ''}" data-tool="eraser" title="Eraser">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l9.9-9.9c.6-.6 1.5-.6 2.1 0l6 6c.6.6.6 1.5 0 2.1L13 20"/><path d="M6.5 11.5L13 18"/></svg>
@@ -1425,7 +1877,7 @@ function renderToolbar(refreshStrip = true) {
 
         <span class="draw-bar-divider"></span>
 
-        <!-- Group 4: Line Width / Size (Thin, Med, Thick + 4th Custom Slider) -->
+        <!-- Group 4: Line Width / Size -->
         <div class="draw-bar-group draw-width-group">
             ${WIDTH_PRESETS.map((wp) => `
                 <button type="button" class="draw-width-btn ${widthPresetId === wp.id ? 'active' : ''}" data-width-id="${wp.id}" data-width-px="${wp.px}" title="${wp.label} (${wp.px}px)">
@@ -1458,7 +1910,9 @@ function renderToolbar(refreshStrip = true) {
         btn.addEventListener('click', () => {
             activeTool = btn.dataset.tool;
             if (activeTool !== 'select') selectedObjId = null;
-            effectsMenuOpen = false;
+            effectsPanelOpen = false;
+            hideDrawContextMenu();
+            syncCanvasPointerEvents();
             if (canvasEl) {
                 canvasEl.style.cursor = activeTool === 'select' ? 'default'
                     : activeTool === 'text' ? 'text'
@@ -1469,11 +1923,18 @@ function renderToolbar(refreshStrip = true) {
         });
     });
 
+    toolbarEl.querySelector('#btn-draw-upload-img')?.addEventListener('click', () => {
+        fileInputEl?.click();
+    });
+
     const applyColor = (hex) => {
         activeColor = hex;
         const sel = selectedObjId ? objects.find((o) => o.id === selectedObjId) : null;
-        if (sel && sel.type !== 'front' && sel.type !== 'stamp') {
+        if (sel && sel.type !== 'front' && sel.type !== 'stamp' && sel.type !== 'image') {
             sel.color = hex;
+            if (sel.type === 'shape') {
+                sel.strokeColor = hex;
+            }
             pushUndoSnapshot();
             redrawAll();
         }
@@ -1495,8 +1956,9 @@ function renderToolbar(refreshStrip = true) {
             customWidthOpen = false;
             const sel = selectedObjId ? objects.find((o) => o.id === selectedObjId) : null;
             if (sel && sel.type !== 'text') {
-                if (sel.type === 'stamp') sel.size = Math.max(24, activeWidth * 4);
-                else sel.width = activeWidth;
+                if (sel.type === 'stamp') { sel.size = Math.max(24, activeWidth * 4); sel.baseSize = sel.size; }
+                else { sel.width = activeWidth; sel.baseWidth = activeWidth; }
+                syncObjectToGeo(sel);
                 pushUndoSnapshot();
                 redrawAll();
             }
@@ -1519,7 +1981,7 @@ function renderToolbar(refreshStrip = true) {
 }
 
 /* =========================================================================
-   CANVAS POINTER EVENTS (Draw, Shift Smooth Snap, Erase, Select/Move/Resize)
+   CANVAS POINTER EVENTS + RIGHT-CLICK / LONG-PRESS MENU
    ========================================================================= */
 
 function attachCanvasEvents() {
@@ -1528,8 +1990,44 @@ function attachCanvasEvents() {
         return { x: e.clientX / z, y: e.clientY / z };
     };
 
+    let lpTimer = null;
+    let lpX = 0, lpY = 0;
+    const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+
+    window.addEventListener('pointerdown', (e) => {
+        if (ctxMenuEl && !e.target?.closest?.('#draw-context-menu')) {
+            hideDrawContextMenu();
+        }
+    });
+
+    canvasEl.addEventListener('contextmenu', (e) => {
+        if (!drawModeActive || activeTool === 'pan') return;
+        const pos = getPos(e);
+        const hitRes = findTopHitObject(pos.x, pos.y);
+        if (!hitRes) return;
+        e.preventDefault();
+        e.stopPropagation();
+        showDrawContextMenu(e.clientX, e.clientY, hitRes.obj);
+    });
+
     canvasEl.addEventListener('pointerdown', (e) => {
-        if (!drawModeActive) return;
+        cancelLp();
+        if (!drawModeActive || activeTool === 'pan') return;
+
+        if (e.pointerType === 'touch') {
+            lpX = e.clientX; lpY = e.clientY;
+            const pos = getPos(e);
+            const hitRes = findTopHitObject(pos.x, pos.y);
+            if (hitRes) {
+                lpTimer = setTimeout(() => {
+                    lpTimer = null;
+                    interaction = null;
+                    activeDraft = null;
+                    showDrawContextMenu(lpX, lpY, hitRes.obj);
+                }, 450);
+            }
+        }
+
         if (e.button !== 0) return;
         closeInlineTextInput(true);
 
@@ -1538,13 +2036,11 @@ function attachCanvasEvents() {
         // 1. Eraser
         if (activeTool === 'eraser') {
             interaction = { kind: 'erase', erasedAny: false };
-            for (let i = objects.length - 1; i >= 0; i--) {
-                if (hitTestObject(objects[i], pos.x, pos.y)) {
-                    objects.splice(i, 1);
-                    interaction.erasedAny = true;
-                    redrawAll();
-                    break;
-                }
+            const hitRes = findTopHitObject(pos.x, pos.y);
+            if (hitRes) {
+                objects.splice(hitRes.idx, 1);
+                interaction.erasedAny = true;
+                redrawAll();
             }
             return;
         }
@@ -1579,14 +2075,8 @@ function attachCanvasEvents() {
                 }
             }
 
-            let hit = null;
-            for (let i = objects.length - 1; i >= 0; i--) {
-                if (hitTestObject(objects[i], pos.x, pos.y)) {
-                    hit = objects[i];
-                    break;
-                }
-            }
-
+            const hitRes = findTopHitObject(pos.x, pos.y);
+            const hit = hitRes ? hitRes.obj : null;
             selectedObjId = hit ? hit.id : null;
             redrawAll();
             renderOptionsStrip();
@@ -1631,6 +2121,7 @@ function attachCanvasEvents() {
                 fadeDirs: [...activeFadeDirs],
                 fadeSpeed: activeFadeSpeed
             };
+            syncObjectToGeo(stampObj);
             objects.push(stampObj);
             pushUndoSnapshot();
             redrawAll();
@@ -1676,8 +2167,11 @@ function attachCanvasEvents() {
                 id,
                 type: 'shape',
                 shapeType,
-                fill: shapeFill,
-                color: activeColor,
+                fillColor: shapeFillColor,
+                fillOpacity: shapeFillOpacity,
+                strokeColor: shapeStrokeColor,
+                strokeOpacity: shapeStrokeOpacity,
+                color: shapeStrokeColor,
                 width: activeWidth,
                 x: pos.x, y: pos.y, w: 0, h: 0,
                 startX: pos.x, startY: pos.y,
@@ -1690,6 +2184,7 @@ function attachCanvasEvents() {
     });
 
     window.addEventListener('pointermove', (e) => {
+        if (lpTimer && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 6) cancelLp();
         if (!drawModeActive || !interaction) return;
         const pos = getPos(e);
         if (e.shiftKey && interaction.kind === 'draw-poly') {
@@ -1697,13 +2192,11 @@ function attachCanvasEvents() {
         }
 
         if (interaction.kind === 'erase') {
-            for (let i = objects.length - 1; i >= 0; i--) {
-                if (hitTestObject(objects[i], pos.x, pos.y)) {
-                    objects.splice(i, 1);
-                    interaction.erasedAny = true;
-                    redrawAll();
-                    break;
-                }
+            const hitRes = findTopHitObject(pos.x, pos.y);
+            if (hitRes) {
+                objects.splice(hitRes.idx, 1);
+                interaction.erasedAny = true;
+                redrawAll();
             }
         } else if (interaction.kind === 'move') {
             const dx = pos.x - interaction.lastX;
@@ -1723,6 +2216,12 @@ function attachCanvasEvents() {
             if (interaction.dir.includes('s')) nh = Math.max(16, ob.h + dy);
             if (interaction.dir.includes('w')) { nw = Math.max(16, ob.w - dx); nx = ob.x + (ob.w - nw); }
             if (interaction.dir.includes('n')) { nh = Math.max(16, ob.h - dy); ny = ob.y + (ob.h - nh); }
+
+            if (e.shiftKey && interaction.obj.type !== 'text') {
+                const aspect = ob.w / Math.max(1, ob.h);
+                nh = nw / aspect;
+                if (interaction.dir.includes('n')) ny = ob.y + (ob.h - nh);
+            }
             scaleObject(interaction.obj, getObjectBounds(interaction.obj), { x: nx, y: ny, w: nw, h: nh });
             redrawAll();
         } else if (interaction.kind === 'draw-poly' && activeDraft) {
@@ -1753,6 +2252,7 @@ function attachCanvasEvents() {
     });
 
     window.addEventListener('pointerup', (e) => {
+        cancelLp();
         if (!drawModeActive || !interaction) return;
 
         if (interaction.kind === 'erase' && interaction.erasedAny) {
@@ -1763,7 +2263,6 @@ function attachCanvasEvents() {
             let valid = false;
             if (activeDraft.points) {
                 if (activeDraft.points.length >= 2) {
-                    // 🌟 Hold/Press Shift -> Mac-style Smart Smooth Line / Arc / Ellipse Snap!
                     if (interaction.shiftSnap || e.shiftKey) {
                         activeDraft.points = snapFreehandStroke(activeDraft.points, activeDraft.type === 'area');
                     } else if (activeDraft.type === 'pen' && strokeSmoothing > 0) {
@@ -1778,6 +2277,7 @@ function attachCanvasEvents() {
             }
 
             if (valid) {
+                syncObjectToGeo(activeDraft);
                 objects.push(activeDraft);
                 pushUndoSnapshot();
             }
@@ -1788,8 +2288,10 @@ function attachCanvasEvents() {
         interaction = null;
     });
 
+    window.addEventListener('pointercancel', cancelLp);
+
     canvasEl.addEventListener('dblclick', (e) => {
-        if (!drawModeActive) return;
+        if (!drawModeActive || activeTool === 'pan') return;
         const pos = getPos(e);
         for (let i = objects.length - 1; i >= 0; i--) {
             if (objects[i].type === 'text' && hitTestObject(objects[i], pos.x, pos.y)) {
@@ -1803,7 +2305,13 @@ function attachCanvasEvents() {
         if (!drawModeActive) return;
         if (document.activeElement?.tagName === 'INPUT') return;
 
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (e.key === 'Escape') {
+            if (ctxMenuEl && ctxMenuEl.style.display !== 'none') {
+                hideDrawContextMenu();
+                return;
+            }
+            toggleDrawMode(false);
+        } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
             e.preventDefault();
             e.stopPropagation();
             if (e.shiftKey) redoDraw();
@@ -1815,8 +2323,6 @@ function attachCanvasEvents() {
             pushUndoSnapshot();
             redrawAll();
             renderOptionsStrip();
-        } else if (e.key === 'Escape') {
-            toggleDrawMode(false);
         }
     });
 }
@@ -1826,7 +2332,10 @@ function attachCanvasEvents() {
    ========================================================================= */
 
 export function initDrawOverlay(map) {
-    if (map) mapRef = map;
+    if (map) {
+        mapRef = map;
+        mapRef.on('render', redrawAll);
+    }
     if (canvasEl) return;
 
     canvasEl = document.createElement('canvas');
@@ -1834,6 +2343,52 @@ export function initDrawOverlay(map) {
     canvasEl.className = 'draw-canvas';
     document.body.appendChild(canvasEl);
     ctx = canvasEl.getContext('2d');
+
+    fileInputEl = document.createElement('input');
+    fileInputEl.type = 'file';
+    fileInputEl.accept = 'image/*';
+    fileInputEl.style.display = 'none';
+    document.body.appendChild(fileInputEl);
+
+    fileInputEl.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (typeof reader.result !== 'string') return;
+            const img = new Image();
+            img.onload = () => {
+                const { w: vw, h: vh } = getViewportSize();
+                const ratio = img.naturalWidth && img.naturalHeight ? (img.naturalWidth / img.naturalHeight) : 1;
+                const h = 150;
+                const w = Math.max(40, Math.round(h * ratio));
+                const newImg = {
+                    id: `draw_${++objCounter}`,
+                    type: 'image',
+                    src: reader.result,
+                    x: Math.round(vw / 2 - w / 2),
+                    y: Math.round(vh / 2 - h / 2),
+                    w, h,
+                    opacity: activeOpacity,
+                    fadeDirs: [...activeFadeDirs],
+                    fadeSpeed: activeFadeSpeed,
+                    effectObj: { type: 'none' }
+                };
+                imgCache.set(newImg.src, img);
+                syncObjectToGeo(newImg);
+                objects.push(newImg);
+                activeTool = 'select';
+                selectedObjId = newImg.id;
+                syncCanvasPointerEvents();
+                pushUndoSnapshot();
+                renderToolbar();
+                redrawAll();
+            };
+            img.src = reader.result;
+            e.target.value = '';
+        };
+        reader.readAsDataURL(file);
+    });
 
     uiWrap = document.createElement('div');
     uiWrap.id = 'draw-toolbar-wrap';
