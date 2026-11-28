@@ -78,12 +78,14 @@ let frontFlip = 1;
 let strokeStyle = 'solid';
 let strokeSmoothing = 45;
 
-// Shape dual Fill & Outline options
+// Shape dual Fill & Outline + Curved Arrow options
 let shapeType = 'rect';
+let shapeFillStyle = 'solid'; // 'solid' | 'hatched'
 let shapeFillColor = '#2563eb';
 let shapeFillOpacity = 0.25;
 let shapeStrokeColor = '#2563eb';
 let shapeStrokeOpacity = 1.0;
+let arrowCurved = false;
 
 // Universal Opacity & Multi-Direction Fade
 let activeOpacity = 1.0;
@@ -191,7 +193,7 @@ function clearAllDrawings() {
 
 function freezeMap(freeze) {
     if (!mapRef) return;
-    const handlers = ['dragPan', 'scrollZoom', 'boxZoom', 'doubleClickZoom', 'touchZoomRotate', 'keyboard'];
+    const handlers = ['dragPan', 'scrollZoom', 'boxZoom', 'doubleClickZoom', 'touchZoomRotate'];
     handlers.forEach((key) => {
         const h = mapRef[key];
         if (!h) return;
@@ -200,6 +202,7 @@ function freezeMap(freeze) {
             else h.enable();
         } catch (e) {}
     });
+    try { mapRef.keyboard?.disable?.(); } catch (e) {}
 }
 
 function syncCanvasPointerEvents() {
@@ -461,6 +464,45 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
     return smoothPoints(keyPts, 100);
 }
 
+function detectAndSnapArrow(pts) {
+    if (!pts || pts.length < 6) return null;
+
+    let totalLen = 0;
+    for (let i = 1; i < pts.length; i++) {
+        totalLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    if (totalLen < 32) return null;
+
+    // Scan backwards through the final 45% of the stroke for a sharp reversal tip
+    let cumFromEnd = 0;
+    for (let i = pts.length - 2; i >= 3; i--) {
+        cumFromEnd += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        if (cumFromEnd < 12) continue;
+        if (cumFromEnd > Math.min(130, totalLen * 0.45)) break;
+
+        const prevIdx = Math.max(0, i - 3);
+        const nextIdx = Math.min(pts.length - 1, i + 3);
+        const vx1 = pts[i].x - pts[prevIdx].x;
+        const vy1 = pts[i].y - pts[prevIdx].y;
+        const vx2 = pts[nextIdx].x - pts[i].x;
+        const vy2 = pts[nextIdx].y - pts[i].y;
+        const m1 = Math.hypot(vx1, vy1);
+        const m2 = Math.hypot(vx2, vy2);
+        if (m1 < 4 || m2 < 4) continue;
+
+        const dot = (vx1 * vx2 + vy1 * vy2) / (m1 * m2);
+        // Sharp U-turn (> 105 deg) indicates the arrow tip where wings fold back!
+        if (dot < -0.25) {
+            const tailPts = pts.slice(0, i + 1);
+            const snapped = snapFreehandStroke(tailPts, false);
+            if (snapped.length >= 2) {
+                return snapped;
+            }
+        }
+    }
+    return null;
+}
+
 function resamplePolyline(pts, spacing) {
     if (!pts || pts.length < 2) return pts || [];
     const out = [{ x: pts[0].x, y: pts[0].y }];
@@ -487,7 +529,7 @@ function resamplePolyline(pts, spacing) {
 
 function getObjectBounds(obj) {
     if (!obj) return null;
-    if (obj.type === 'pen' || obj.type === 'highlighter' || obj.type === 'front' || obj.type === 'area') {
+    if (obj.type === 'pen' || obj.type === 'highlighter' || obj.type === 'front' || obj.type === 'area' || (obj.type === 'arrow' && obj.points)) {
         const pts = obj.points || [];
         if (pts.length === 0) return null;
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -905,19 +947,33 @@ function drawObjectGeometry(c, obj) {
         drawPolylinePath(c, obj.points);
         c.stroke();
     } else if (obj.type === 'line' || obj.type === 'arrow') {
-        c.beginPath();
-        c.moveTo(obj.x1, obj.y1);
-        c.lineTo(obj.x2, obj.y2);
-        c.stroke();
+        let tx1, ty1, tx2, ty2;
+        if (obj.points && obj.points.length >= 2) {
+            drawPolylinePath(c, obj.points);
+            c.stroke();
+            const n = obj.points.length;
+            const prevIdx = Math.max(0, n - 4);
+            tx1 = obj.points[prevIdx].x;
+            ty1 = obj.points[prevIdx].y;
+            tx2 = obj.points[n - 1].x;
+            ty2 = obj.points[n - 1].y;
+        } else {
+            tx1 = obj.x1; ty1 = obj.y1;
+            tx2 = obj.x2; ty2 = obj.y2;
+            c.beginPath();
+            c.moveTo(tx1, ty1);
+            c.lineTo(tx2, ty2);
+            c.stroke();
+        }
         if (obj.type === 'arrow') {
-            const ang = Math.atan2(obj.y2 - obj.y1, obj.x2 - obj.x1);
+            const ang = Math.atan2(ty2 - ty1, tx2 - tx1);
             const headLen = Math.max(10, (obj.width || 4) * 2.8 + 4);
             c.setLineDash([]);
             c.beginPath();
-            c.moveTo(obj.x2, obj.y2);
-            c.lineTo(obj.x2 - headLen * Math.cos(ang - Math.PI / 6), obj.y2 - headLen * Math.sin(ang - Math.PI / 6));
-            c.moveTo(obj.x2, obj.y2);
-            c.lineTo(obj.x2 - headLen * Math.cos(ang + Math.PI / 6), obj.y2 - headLen * Math.sin(ang + Math.PI / 6));
+            c.moveTo(tx2, ty2);
+            c.lineTo(tx2 - headLen * Math.cos(ang - Math.PI / 6), ty2 - headLen * Math.sin(ang - Math.PI / 6));
+            c.moveTo(tx2, ty2);
+            c.lineTo(tx2 - headLen * Math.cos(ang + Math.PI / 6), ty2 - headLen * Math.sin(ang + Math.PI / 6));
             c.stroke();
         }
     } else if (obj.type === 'shape') {
@@ -937,13 +993,35 @@ function drawObjectGeometry(c, obj) {
 
         const fCol = obj.fillColor || obj.color;
         const fOp = obj.fillOpacity !== undefined ? obj.fillOpacity : (obj.fill ? 0.25 : 0);
+        const fStyle = obj.fillStyle || 'solid';
         const sCol = obj.strokeColor || obj.color;
         const sOp = obj.strokeOpacity !== undefined ? obj.strokeOpacity : 1.0;
 
         if (fOp > 0.01) {
             c.save();
-            c.fillStyle = hexToRgba(fCol, fOp);
-            c.fill();
+            if (fStyle === 'hatched') {
+                c.clip();
+                c.fillStyle = hexToRgba(fCol, fOp * 0.22);
+                c.fillRect(Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h));
+
+                c.strokeStyle = hexToRgba(fCol, Math.min(1, fOp * 1.15));
+                c.lineWidth = Math.max(1.2, (obj.width || 3) * 0.45);
+                const bx = Math.min(x, x + w);
+                const by = Math.min(y, y + h);
+                const bw = Math.abs(w);
+                const bh = Math.abs(h);
+                const gap = Math.max(8, (obj.width || 3) * 2.2);
+                const diag = bw + bh;
+                c.beginPath();
+                for (let d = -diag; d < diag * 2; d += gap) {
+                    c.moveTo(bx + d, by);
+                    c.lineTo(bx + d - bh, by + bh);
+                }
+                c.stroke();
+            } else {
+                c.fillStyle = hexToRgba(fCol, fOp);
+                c.fill();
+            }
             c.restore();
         }
         if (sOp > 0.01 && (obj.width || 4) > 0) {
@@ -1485,7 +1563,12 @@ function renderOptionsStrip() {
         const curStyle = selObj ? (selObj.strokeStyle || 'solid') : strokeStyle;
         html += `
             <div class="draw-opt-group">
-                <span class="draw-opt-kicker">STROKE</span>
+                ${contextTool === 'arrow' && !selObj ? `
+                    <span class="draw-opt-kicker">ARROW</span>
+                    <button type="button" class="draw-opt-pill ${!arrowCurved ? 'active' : ''}" data-arrow-curved="0">Straight</button>
+                    <button type="button" class="draw-opt-pill ${arrowCurved ? 'active' : ''}" data-arrow-curved="1">Curved</button>
+                    <span class="draw-opt-sep"></span>
+                ` : '<span class="draw-opt-kicker">STROKE</span>'}
                 ${['solid', 'dashed', 'dotted'].map((s) => `
                     <button type="button" class="draw-opt-pill ${curStyle === s ? 'active' : ''}" data-stroke-style="${s}">
                         <span>${s[0].toUpperCase() + s.slice(1)}</span>
@@ -1501,6 +1584,7 @@ function renderOptionsStrip() {
         `;
     } else if (contextTool === 'shape') {
         const curShape = selObj ? selObj.shapeType : shapeType;
+        const curFillStyle = selObj ? (selObj.fillStyle || 'solid') : shapeFillStyle;
         const curFillCol = selObj ? (selObj.fillColor || selObj.color) : shapeFillColor;
         const curFillOp = Math.round((selObj ? (selObj.fillOpacity ?? 0.25) : shapeFillOpacity) * 100);
         const curStrokeCol = selObj ? (selObj.strokeColor || selObj.color) : shapeStrokeColor;
@@ -1518,6 +1602,8 @@ function renderOptionsStrip() {
                 `).join('')}
                 <span class="draw-opt-sep"></span>
                 <span class="draw-opt-label">Fill</span>
+                <button type="button" class="draw-opt-pill ${curFillStyle === 'solid' ? 'active' : ''}" data-shape-fill-style="solid">Solid</button>
+                <button type="button" class="draw-opt-pill ${curFillStyle === 'hatched' ? 'active' : ''}" data-shape-fill-style="hatched">Hatched</button>
                 <input id="draw-shape-fill-col" class="draw-opt-color" type="color" value="${curFillCol}" title="Fill Color" />
                 <input id="draw-shape-fill-op" class="draw-opt-slider" type="range" min="0" max="100" step="5" value="${curFillOp}" title="Fill Opacity" />
                 <span id="draw-shape-fill-op-val" class="draw-opt-val">${curFillOp}%</span>
@@ -1640,6 +1726,12 @@ function renderOptionsStrip() {
     });
 
     // Stroke style & smoothing
+    optionsStripEl.querySelectorAll('[data-arrow-curved]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            arrowCurved = btn.dataset.arrowCurved === '1';
+            renderOptionsStrip();
+        });
+    });
     optionsStripEl.querySelectorAll('[data-stroke-style]').forEach((btn) => {
         btn.addEventListener('click', () => {
             strokeStyle = btn.dataset.strokeStyle;
@@ -1659,6 +1751,17 @@ function renderOptionsStrip() {
     });
 
     // Shape type, dual Fill & Outline color + opacity
+    optionsStripEl.querySelectorAll('[data-shape-fill-style]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            shapeFillStyle = btn.dataset.shapeFillStyle;
+            if (selObj?.type === 'shape') {
+                selObj.fillStyle = shapeFillStyle;
+                pushUndoSnapshot();
+                redrawAll();
+            }
+            renderOptionsStrip();
+        });
+    });
     optionsStripEl.querySelectorAll('[data-shape-type]').forEach((btn) => {
         btn.addEventListener('click', () => {
             shapeType = btn.dataset.shapeType;
@@ -1850,10 +1953,6 @@ function renderToolbar(refreshStrip = true) {
             </button>
             <button type="button" class="draw-wx-stamp-btn is-high ${activeTool === 'high' ? 'active' : ''}" data-tool="high" title="High Pressure (H)">H</button>
             <button type="button" class="draw-wx-stamp-btn is-low ${activeTool === 'low' ? 'active' : ''}" data-tool="low" title="Low Pressure (L)">L</button>
-            <button type="button" class="draw-wx-btn ${activeTool === 'area' ? 'active' : ''}" data-tool="area" title="Hatched Forecast Area">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="12" rx="9" ry="7"/><line x1="7" y1="17" x2="15" y2="6"/><line x1="11" y1="19" x2="19" y2="8"/></svg>
-                <span>Area</span>
-            </button>
         </div>
 
         <span class="draw-bar-divider"></span>
@@ -2130,7 +2229,7 @@ function attachCanvasEvents() {
 
         // 5. Freehand / Front / Highlighter / Area / Line / Arrow / Shape
         const id = `draw_${++objCounter}`;
-        if (activeTool === 'pen' || activeTool === 'highlighter' || activeTool === 'front' || activeTool === 'area') {
+        if (activeTool === 'pen' || activeTool === 'highlighter' || activeTool === 'front' || (activeTool === 'arrow' && arrowCurved)) {
             const w = activeTool === 'highlighter' && widthPresetId !== 'custom'
                 ? activeWidth * 3.5 + 8
                 : activeWidth;
@@ -2167,6 +2266,7 @@ function attachCanvasEvents() {
                 id,
                 type: 'shape',
                 shapeType,
+                fillStyle: shapeFillStyle,
                 fillColor: shapeFillColor,
                 fillOpacity: shapeFillOpacity,
                 strokeColor: shapeStrokeColor,
@@ -2263,8 +2363,16 @@ function attachCanvasEvents() {
             let valid = false;
             if (activeDraft.points) {
                 if (activeDraft.points.length >= 2) {
-                    if (interaction.shiftSnap || e.shiftKey) {
-                        activeDraft.points = snapFreehandStroke(activeDraft.points, activeDraft.type === 'area');
+                    if (activeDraft.type === 'arrow') {
+                        activeDraft.points = snapFreehandStroke(activeDraft.points, false);
+                    } else if (interaction.shiftSnap || e.shiftKey) {
+                        const arrowShaft = activeDraft.type === 'pen' ? detectAndSnapArrow(activeDraft.points) : null;
+                        if (arrowShaft) {
+                            activeDraft.type = 'arrow';
+                            activeDraft.points = arrowShaft;
+                        } else {
+                            activeDraft.points = snapFreehandStroke(activeDraft.points, false);
+                        }
                     } else if (activeDraft.type === 'pen' && strokeSmoothing > 0) {
                         activeDraft.points = smoothPoints(activeDraft.points, strokeSmoothing);
                     }
