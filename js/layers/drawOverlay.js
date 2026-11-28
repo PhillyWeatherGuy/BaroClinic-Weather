@@ -263,11 +263,10 @@ function canGeoAnchor() {
 
 function toLngLat(px, py) {
     const z = getCssZoomFactor();
-    // MapLibre project/unproject use CSS pixels inside map container (zoom-compensated)
     const rect = mapRef.getContainer().getBoundingClientRect();
     const localX = px - rect.left / z;
     const localY = py - rect.top / z;
-    const ll = mapRef.unproject([localX * z, localY * z]);
+    const ll = mapRef.unproject([localX, localY]);
     return { lng: ll.lng, lat: ll.lat };
 }
 
@@ -276,8 +275,8 @@ function fromLngLat(ll) {
     const rect = mapRef.getContainer().getBoundingClientRect();
     const pt = mapRef.project([ll.lng, ll.lat]);
     return {
-        x: (pt.x / z) + (rect.left / z),
-        y: (pt.y / z) + (rect.top / z)
+        x: pt.x + (rect.left / z),
+        y: pt.y + (rect.top / z)
     };
 }
 
@@ -979,16 +978,16 @@ function drawObjectGeometry(c, obj) {
     } else if (obj.type === 'shape') {
         c.setLineDash([]);
         const x = obj.x, y = obj.y, w = obj.w, h = obj.h;
-        c.beginPath();
+        const path = new Path2D();
         if (obj.shapeType === 'circle') {
-            c.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2);
+            path.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2);
         } else if (obj.shapeType === 'triangle') {
-            c.moveTo(x + w / 2, y);
-            c.lineTo(x + w, y + h);
-            c.lineTo(x, y + h);
-            c.closePath();
+            path.moveTo(x + w / 2, y);
+            path.lineTo(x + w, y + h);
+            path.lineTo(x, y + h);
+            path.closePath();
         } else {
-            c.rect(x, y, w, h);
+            path.rect(x, y, w, h);
         }
 
         const fCol = obj.fillColor || obj.color;
@@ -1000,16 +999,17 @@ function drawObjectGeometry(c, obj) {
         if (fOp > 0.01) {
             c.save();
             if (fStyle === 'hatched') {
-                c.clip();
-                c.fillStyle = hexToRgba(fCol, fOp * 0.22);
-                c.fillRect(Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h));
-
-                c.strokeStyle = hexToRgba(fCol, Math.min(1, fOp * 1.15));
-                c.lineWidth = Math.max(1.2, (obj.width || 3) * 0.45);
+                c.clip(path);
                 const bx = Math.min(x, x + w);
                 const by = Math.min(y, y + h);
                 const bw = Math.abs(w);
                 const bh = Math.abs(h);
+
+                c.fillStyle = hexToRgba(fCol, fOp * 0.22);
+                c.fillRect(bx, by, bw, bh);
+
+                c.strokeStyle = hexToRgba(fCol, Math.min(1, fOp * 1.15));
+                c.lineWidth = Math.max(1.2, (obj.width || 3) * 0.45);
                 const gap = Math.max(8, (obj.width || 3) * 2.2);
                 const diag = bw + bh;
                 c.beginPath();
@@ -1020,14 +1020,14 @@ function drawObjectGeometry(c, obj) {
                 c.stroke();
             } else {
                 c.fillStyle = hexToRgba(fCol, fOp);
-                c.fill();
+                c.fill(path);
             }
             c.restore();
         }
         if (sOp > 0.01 && (obj.width || 4) > 0) {
             c.save();
             c.strokeStyle = hexToRgba(sCol, sOp);
-            c.stroke();
+            c.stroke(path);
             c.restore();
         }
     } else if (obj.type === 'stamp') {
