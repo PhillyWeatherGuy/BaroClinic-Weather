@@ -27,6 +27,7 @@ import {
     precomputeHighlightSnapshot
 } from '../layers/highlightOverlay.js';
 import { setBasemapLabelsVisibility } from '../layers/cityOverlay.js';
+import { stageContourAsset, injectStagedContourAsset } from '../layers/vectorContours.js';
 import {
     syncTimelineWithManifest,
     syncModelRunDropdown,
@@ -423,12 +424,17 @@ function stageNextSceneInBackground(nextScene) {
     const needed = getNeededStepIndices(nextScene);
 
     stageManifestAndChunks(nextScene.runObj, nextScene.model, nextScene.param, needed, signal)
-        .then((res) => {
+        .then(async (res) => {
             if (!res || signal.aborted) {
                 disposeStagedAssets(res);
                 return;
             }
-            stagedNext = { ...res, sceneId: nextScene.id };
+            const contourAsset = await stageContourAsset(res.manifest, nextScene.model, nextScene.param, nextScene.runObj, signal).catch(() => null);
+            if (signal.aborted) {
+                disposeStagedAssets(res);
+                return;
+            }
+            stagedNext = { ...res, contourAsset, sceneId: nextScene.id };
         })
         .catch(() => {});
 }
@@ -512,6 +518,14 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             stateManager.manifest;
 
         if (!sameManifest) {
+            const useStaged = stagedNext &&
+                stagedNext.model === scene.model &&
+                stagedNext.param === scene.param &&
+                (stagedNext.activeModelRun || null) === (scene.activeModelRun || null);
+
+            const stagedSnapshot = useStaged ? stagedNext : null;
+            if (useStaged) stagedNext = null; // Prevent purge/dispose from touching transferred bitmaps
+
             purgeAllAppMemory(getShaderLayer());
             const thisGen = stateManager.loadGeneration;
 
@@ -524,26 +538,23 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             stateManager.currentDate = scene.currentDate || null;
             stateManager.currentCycle = scene.currentCycle || null;
 
-            const useStaged = stagedNext &&
-                stagedNext.model === scene.model &&
-                stagedNext.param === scene.param &&
-                (stagedNext.activeModelRun || null) === (scene.activeModelRun || null);
-
-            if (useStaged) {
-                stateManager.manifest = stagedNext.manifest;
-                stateManager.globalSteps = stagedNext.globalSteps;
-                stateManager.initTime = stagedNext.manifest.init_time || stagedNext.manifest.run_time || stagedNext.manifest.time;
-                for (const cKey of Object.keys(stagedNext.bitmaps || {})) {
-                    stateManager.loadedChunkBitmaps[cKey] = stagedNext.bitmaps[cKey];
-                    if (stagedNext.rawBytes?.[cKey]) stateManager.chunkPixelData[cKey] = stagedNext.rawBytes[cKey];
+            if (stagedSnapshot) {
+                stateManager.manifest = stagedSnapshot.manifest;
+                stateManager.globalSteps = stagedSnapshot.globalSteps;
+                stateManager.initTime = stagedSnapshot.manifest.init_time || stagedSnapshot.manifest.run_time || stagedSnapshot.manifest.time;
+                for (const cKey of Object.keys(stagedSnapshot.bitmaps || {})) {
+                    stateManager.loadedChunkBitmaps[cKey] = stagedSnapshot.bitmaps[cKey];
+                    if (stagedSnapshot.rawBytes?.[cKey]) stateManager.chunkPixelData[cKey] = stagedSnapshot.rawBytes[cKey];
                 }
-                stagedNext = null; // Ownership transferred to stateManager; don't dispose!
             } else {
                 await fetchManifest(stateManager.activeRunObj, stateManager.activeModel, stateManager.activeParam);
                 if (thisGen !== stateManager.loadGeneration) return;
             }
 
             initLayer(scene.shader);
+            if (stagedSnapshot?.contourAsset) {
+                injectStagedContourAsset(stagedSnapshot.contourAsset);
+            }
             syncModelRunDropdown();
             syncTimelineWithManifest();
         }
@@ -955,10 +966,39 @@ export function getCurrentPresentSceneIndex() {
     return previewState.sceneIndex || 0;
 }
 
+let blackCurtainEl = null;
+
+function setBlackCurtain(visible, fadeOutMs = 0) {
+    if (!blackCurtainEl) {
+        blackCurtainEl = document.createElement('div');
+        blackCurtainEl.id = 'movie-black-curtain';
+        blackCurtainEl.style.cssText = 'position:fixed;inset:0;background:#02040a;z-index:9998;pointer-events:none;opacity:0;transition:opacity 0.35s ease;';
+        document.body.appendChild(blackCurtainEl);
+    }
+    if (visible) {
+        blackCurtainEl.style.transition = 'none';
+        blackCurtainEl.style.opacity = '1';
+        blackCurtainEl.style.display = 'block';
+    } else if (fadeOutMs > 0) {
+        blackCurtainEl.style.transition = `opacity ${fadeOutMs}ms ease`;
+        requestAnimationFrame(() => {
+            if (blackCurtainEl) blackCurtainEl.style.opacity = '0';
+        });
+        setTimeout(() => {
+            if (blackCurtainEl && blackCurtainEl.style.opacity === '0') {
+                blackCurtainEl.style.display = 'none';
+            }
+        }, fadeOutMs + 40);
+    } else {
+        blackCurtainEl.style.display = 'none';
+        blackCurtainEl.style.opacity = '0';
+    }
+}
+
 export async function startPresentation() {
     if (scenes.length === 0) return;
+    setBlackCurtain(true);
 
-    // Enter browser fullscreen if available
     try {
         if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
             await document.documentElement.requestFullscreen();
@@ -994,6 +1034,7 @@ export async function stopPresentation() {
         }
     } catch (e) {}
 
+    setBlackCurtain(false);
     stopMoviePlayback(true);
     requestAnimationFrame(() => {
         try {
@@ -1199,8 +1240,11 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             await restoreSceneToMap(scene, nextScene, { forPlayback: true });
         }
 
-        // Wait one painted frame so Scene weather + contours are 100% visible before animations start
+        // Wait one painted frame so Scene weather + contours are 100% visible before fading curtain / starting animations
         await new Promise((r) => requestAnimationFrame(r));
+        if (i === startIndex) {
+            setBlackCurtain(false, 350);
+        }
 
         if (!previewState.active || aborted) break;
         previewState.sceneId = scene.id;
