@@ -6771,6 +6771,55 @@ body.movie-presenting .legend-dock-wrap {
     padding: 6px 18px !important;
 }
 
+body.movie-exporting {
+    overflow: hidden !important;
+}
+
+body.movie-exporting #top-nav,
+body.movie-exporting #desktop-param-categories,
+body.movie-exporting .left-tool-rail,
+body.movie-exporting #timeline-container,
+body.movie-exporting #movie-editor-panel,
+body.movie-exporting #basemap-editor-panel,
+body.movie-exporting #legend-editor-panel,
+body.movie-exporting .highlight-picking-bar,
+body.movie-exporting .legend-edit-pencil-btn,
+body.movie-exporting #radar-tools-container,
+body.movie-exporting .sub-nav-bar,
+body.movie-exporting .draw-toolbar-wrap,
+body.movie-exporting #status-toast,
+body.movie-exporting .maplibregl-ctrl-bottom-right,
+body.movie-exporting .maplibregl-ctrl-attrib {
+    display: none !important;
+}
+
+body.movie-exporting #map,
+body.movie-exporting #globe-container,
+body.movie-exporting #draw-canvas,
+body.movie-exporting #legend-canvas-root {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 1920px !important;
+    height: 1080px !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+body.movie-exporting .legend-dock-wrap {
+    left: 0 !important;
+    right: auto !important;
+    top: 0 !important;
+    width: 1920px !important;
+    padding: 6px 18px !important;
+}
+
+body.movie-exporting .movie-export-modal {
+    background: rgba(2, 6, 18, 0.94);
+}
+
 /* Discreet On-Hover Presenter HUD */
 .movie-present-hud {
     position: fixed;
