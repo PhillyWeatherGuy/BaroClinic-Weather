@@ -13,21 +13,25 @@ import {
     loadDrawingsSnapshot,
     getDrawCanvasElement,
     setDrawPlaybackState,
+    redrawDrawOverlay,
     toggleDrawMode,
     isDrawModeActive
 } from '../layers/drawOverlay.js';
 import {
     getLegendSnapshot,
     loadLegendSnapshot,
-    updateLegendOverlay
+    updateLegendOverlay,
+    renderLegendToExportCanvas
 } from '../layers/legendOverlay.js';
 import {
     getHighlightSnapshot,
     loadHighlightSnapshot,
-    precomputeHighlightSnapshot
+    precomputeHighlightSnapshot,
+    getHighlightShadowCanvasElement,
+    redrawHighlightShadow
 } from '../layers/highlightOverlay.js';
-import { setBasemapLabelsVisibility } from '../layers/cityOverlay.js';
-import { stageContourAsset, injectStagedContourAsset } from '../layers/vectorContours.js';
+import { setBasemapLabelsVisibility, updateCityPositions } from '../layers/cityOverlay.js';
+import { stageContourAsset, injectStagedContourAsset, flushVectorContours } from '../layers/vectorContours.js';
 import {
     syncTimelineWithManifest,
     syncModelRunDropdown,
@@ -461,6 +465,14 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             const themeBtn = document.getElementById('btn-theme-toggle');
             if (themeBtn) themeBtn.classList.toggle('light-mode', scene.theme === 'light');
             await applyTheme(scene.theme);
+            if (mapRef && !mapRef.isStyleLoaded()) {
+                await new Promise((res) => {
+                    let done = false;
+                    const finish = () => { if (!done) { done = true; res(); } };
+                    mapRef.once('style.load', finish);
+                    setTimeout(finish, 1400);
+                });
+            }
         }
         if (stateManager.currentUnits !== scene.units) {
             stateManager.currentUnits = scene.units;
@@ -1363,13 +1375,52 @@ export function cancelMovieExport() {
     exportCancelled = true;
 }
 
-function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut') {
+fasync function waitForMapReadyForExport(timeoutMs = 1500) {
+    if (!mapRef) return;
+    flushVectorContours();
+
+    // Yield one animation frame so MapLibre registers any newly added GeoJSON/tile tasks
+    await new Promise((r) => requestAnimationFrame(r));
+
+    if (!(mapRef.areTilesLoaded() && mapRef.isStyleLoaded())) {
+        await new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                mapRef.off('idle', onIdle);
+                mapRef.off('sourcedata', onSourceData);
+                clearTimeout(timer);
+                resolve();
+            };
+            const onIdle = () => finish();
+            const onSourceData = () => {
+                if (mapRef.areTilesLoaded() && mapRef.isStyleLoaded()) {
+                    finish();
+                }
+            };
+            const timer = setTimeout(finish, timeoutMs);
+            mapRef.on('idle', onIdle);
+            mapRef.on('sourcedata', onSourceData);
+            try { mapRef._render(); } catch (e) {}
+        });
+    }
+
+    flushVectorContours();
+    try { mapRef._render(); } catch (e) {}
+    redrawHighlightShadow();
+    try { updateCityPositions(); } catch (e) {}
+    redrawDrawOverlay();
+}
+
+function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut', skipLegend = false) {
     if (!mapRef) return;
     const isLight = document.body.classList.contains('light-mode');
     expCtx.fillStyle = isLight ? '#f1f5f9' : '#02040a';
     expCtx.fillRect(0, 0, targetW, targetH);
 
-    // 1. Map Canvas (aspect-filled to 16:9 matching preview matte)
+    // 1. Map Canvas (native 1920x1080 in movie-exporting)
+    flushVectorContours();
     if (typeof mapRef._render === 'function') {
         try { mapRef._render(); } catch (e) {}
     }
@@ -1378,71 +1429,96 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
         const srcAspect = mapCvs.width / mapCvs.height;
         const dstAspect = targetW / targetH;
         let sx = 0, sy = 0, sw = mapCvs.width, sh = mapCvs.height;
-        if (srcAspect > dstAspect) {
-            sw = mapCvs.height * dstAspect;
-            sx = (mapCvs.width - sw) / 2;
-        } else {
-            sh = mapCvs.width / dstAspect;
-            sy = (mapCvs.height - sh) / 2;
+        if (Math.abs(srcAspect - dstAspect) > 0.005) {
+            if (srcAspect > dstAspect) {
+                sw = mapCvs.height * dstAspect;
+                sx = (mapCvs.width - sw) / 2;
+            } else {
+                sh = mapCvs.width / dstAspect;
+                sy = (mapCvs.height - sh) / 2;
+            }
         }
         expCtx.drawImage(mapCvs, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-        // 2. Vector Drawings Overlay Canvas
-        const drawCvs = getDrawCanvasElement();
-        if (drawCvs && drawCvs.width > 0 && drawCvs.height > 0) {
-            const dsx = (sx / mapCvs.width) * drawCvs.width;
-            const dsy = (sy / mapCvs.height) * drawCvs.height;
-            const dsw = (sw / mapCvs.width) * drawCvs.width;
-            const dsh = (sh / mapCvs.height) * drawCvs.height;
-            expCtx.drawImage(drawCvs, dsx, dsy, dsw, dsh, 0, 0, targetW, targetH);
+        // 1.5. Highlight Drop Shadow & Crisp Perimeter Border
+        redrawHighlightShadow();
+        const shadowCvs = getHighlightShadowCanvasElement();
+        if (shadowCvs && shadowCvs.style.display !== 'none' && shadowCvs.width > 0 && shadowCvs.height > 0) {
+            const ssx = (sx / mapCvs.width) * shadowCvs.width;
+            const ssy = (sy / mapCvs.height) * shadowCvs.height;
+            const ssw = (sw / mapCvs.width) * shadowCvs.width;
+            const ssh = (sh / mapCvs.height) * shadowCvs.height;
+            expCtx.drawImage(shadowCvs, ssx, ssy, ssw, ssh, 0, 0, targetW, targetH);
         }
 
-        // 2.5. City Labels & Weather Callouts DOM Markers
-        if (mapRef) {
-            const mapCvsRect = mapRef.getContainer().getBoundingClientRect();
-            const scaleX = targetW / mapCvsRect.width;
-            const scaleY = targetH / mapCvsRect.height;
+        // 2. City Labels & Weather Callouts DOM Markers (below draw-canvas, matching Present mode)
+        try { updateCityPositions(); } catch (e) {}
+        const mapCvsRect = mapRef.getContainer().getBoundingClientRect();
+        const cropLeft = mapCvsRect.left + (sx / mapCvs.width) * mapCvsRect.width;
+        const cropTop = mapCvsRect.top + (sy / mapCvs.height) * mapCvsRect.height;
+        const cropW = (sw / mapCvs.width) * mapCvsRect.width;
+        const cropH = (sh / mapCvs.height) * mapCvsRect.height;
+        const scaleX = targetW / Math.max(1, cropW);
+        const scaleY = targetH / Math.max(1, cropH);
 
-            document.querySelectorAll('.city-callout-node').forEach((node) => {
-                if (node.style.display === 'none') return;
-                const rect = node.getBoundingClientRect();
-                if (rect.right < mapCvsRect.left || rect.left > mapCvsRect.right || rect.bottom < mapCvsRect.top || rect.top > mapCvsRect.bottom) return;
+        document.querySelectorAll('.city-callout-node').forEach((node) => {
+            if (node.style.display === 'none') return;
+            const rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            if (rect.right < cropLeft || rect.left > cropLeft + cropW || rect.bottom < cropTop || rect.top > cropTop + cropH) return;
 
-                const dx = (rect.left - mapCvsRect.left) * scaleX;
-                const dy = (rect.top - mapCvsRect.top) * scaleY;
-                const dw = rect.width * scaleX;
+            const valEl = node.querySelector('.city-callout-val');
+            const nameEl = node.querySelector('.city-callout-name');
 
-                const valEl = node.querySelector('.city-callout-val');
-                const nameEl = node.querySelector('.city-callout-name');
+            const drawMarkerText = (el) => {
+                if (!el || !el.textContent) return;
+                const cs = getComputedStyle(el);
+                if (cs.display === 'none') return;
+                const er = el.getBoundingClientRect();
+                const cx = (er.left - cropLeft + er.width / 2) * scaleX;
+                const cy = (er.top - cropTop + er.height / 2) * scaleY;
+                const fSize = Math.max(8, (parseFloat(cs.fontSize) || 12) * scaleY);
+                const strokeW = Math.max(1.5, ((parseFloat(cs.webkitTextStrokeWidth) || (fSize * 0.09)) * 2) * scaleY);
 
                 expCtx.save();
+                expCtx.font = `${cs.fontWeight || '700'} ${fSize}px ${cs.fontFamily || "'Roboto', sans-serif"}`;
                 expCtx.textAlign = 'center';
-                expCtx.textBaseline = 'top';
-
-                let curY = dy;
-                if (valEl && valEl.style.display !== 'none' && valEl.textContent) {
-                    const vText = valEl.textContent;
-                    const vFontSize = Math.max(12, Math.round(parseFloat(getComputedStyle(valEl).fontSize) * scaleY));
-                    expCtx.font = `800 ${vFontSize}px 'Roboto', sans-serif`;
-                    expCtx.fillStyle = getComputedStyle(valEl).color || '#60a5fa';
-                    expCtx.strokeStyle = '#000000';
-                    expCtx.lineWidth = Math.max(2, vFontSize * 0.12);
-                    expCtx.strokeText(vText, dx + dw / 2, curY);
-                    expCtx.fillText(vText, dx + dw / 2, curY);
-                    curY += vFontSize * 1.15;
-                }
-                if (nameEl && nameEl.style.display !== 'none' && nameEl.textContent) {
-                    const nText = nameEl.textContent;
-                    const nFontSize = Math.max(9, Math.round(parseFloat(getComputedStyle(nameEl).fontSize) * scaleY));
-                    expCtx.font = `700 ${nFontSize}px 'Roboto', sans-serif`;
-                    expCtx.fillStyle = getComputedStyle(nameEl).color || '#f1f5f9';
-                    expCtx.strokeStyle = '#000000';
-                    expCtx.lineWidth = Math.max(1.5, nFontSize * 0.1);
-                    expCtx.strokeText(nText, dx + dw / 2, curY);
-                    expCtx.fillText(nText, dx + dw / 2, curY);
-                }
+                expCtx.textBaseline = 'middle';
+                expCtx.lineJoin = 'round';
+                expCtx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+                expCtx.shadowBlur = 3 * scaleY;
+                expCtx.shadowOffsetY = 1 * scaleY;
+                expCtx.strokeStyle = '#000000';
+                expCtx.lineWidth = strokeW;
+                const txt = el.textContent.toUpperCase();
+                expCtx.strokeText(txt, cx, cy);
+                expCtx.shadowColor = 'transparent';
+                expCtx.fillStyle = cs.color || '#ffffff';
+                expCtx.fillText(txt, cx, cy);
                 expCtx.restore();
-            });
+            };
+
+            drawMarkerText(valEl);
+            drawMarkerText(nameEl);
+        });
+
+        // 2.5. Vector Drawings Overlay Canvas
+        redrawDrawOverlay();
+        const drawCvs = getDrawCanvasElement();
+        if (drawCvs && drawCvs.width > 0 && drawCvs.height > 0) {
+            const drawRect = drawCvs.getBoundingClientRect();
+            const dRelLeft = (cropLeft - drawRect.left) / Math.max(1, drawRect.width);
+            const dRelTop = (cropTop - drawRect.top) / Math.max(1, drawRect.height);
+            const dRelW = cropW / Math.max(1, drawRect.width);
+            const dRelH = cropH / Math.max(1, drawRect.height);
+            expCtx.drawImage(
+                drawCvs,
+                dRelLeft * drawCvs.width,
+                dRelTop * drawCvs.height,
+                dRelW * drawCvs.width,
+                dRelH * drawCvs.height,
+                0, 0, targetW, targetH
+            );
         }
 
         // 3. Visual Transition Overlays (Fade / Slide / Wipe)
@@ -1463,69 +1539,9 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
         }
     }
 
-    // 4. Broadcast Legend Bar Overlay (top of frame)
-    const cbCanvas = document.getElementById('legend-colorbar-canvas');
-    const headerEl = document.querySelector('.legend-sec-header .legend-section-content');
-    const initEl = document.querySelector('[data-element-id="init"] .legend-section-content');
-    const fhrEl = document.querySelector('[data-element-id="fhr"] .legend-section-content');
-    const validEl = document.querySelector('[data-element-id="valid"] .legend-section-content');
-    const tickLabels = document.querySelectorAll('.legend-tick-label');
-
-    const barH = Math.round(targetH * 0.058); // ~62px on 1080p
-    expCtx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(19, 23, 34, 0.94)';
-    expCtx.fillRect(0, 0, targetW, barH);
-    expCtx.fillStyle = isLight ? '#cbd5e1' : '#2b3547';
-    expCtx.fillRect(0, barH - 1, targetW, 1);
-
-    const txtCol = isLight ? '#0f172a' : '#f8fafc';
-    const subCol = isLight ? '#475569' : '#94a3b8';
-
-    if (headerEl) {
-        expCtx.fillStyle = txtCol;
-        expCtx.font = `700 ${Math.round(barH * 0.28)}px 'Roboto', sans-serif`;
-        expCtx.textAlign = 'left';
-        expCtx.textBaseline = 'middle';
-        expCtx.fillText(headerEl.textContent || '', 20, barH * 0.35);
-    }
-
-    const timeY = barH * 0.72;
-    expCtx.font = `500 ${Math.round(barH * 0.22)}px 'Roboto', sans-serif`;
-    expCtx.fillStyle = subCol;
-    let timeX = 20;
-
-    if (initEl) {
-        expCtx.fillText(initEl.textContent || '', timeX, timeY);
-        timeX += expCtx.measureText(initEl.textContent || '').width + 12;
-    }
-    if (fhrEl) {
-        expCtx.fillStyle = '#2563eb';
-        expCtx.font = `700 ${Math.round(barH * 0.22)}px monospace`;
-        expCtx.fillText(fhrEl.textContent || '', timeX, timeY);
-        timeX += expCtx.measureText(fhrEl.textContent || '').width + 12;
-        expCtx.font = `500 ${Math.round(barH * 0.22)}px 'Roboto', sans-serif`;
-        expCtx.fillStyle = subCol;
-    }
-    if (validEl) {
-        expCtx.fillText(validEl.textContent || '', timeX, timeY);
-    }
-
-    if (cbCanvas && cbCanvas.width > 0) {
-        const cbW = Math.round(targetW * 0.44);
-        const cbH = Math.round(barH * 0.26);
-        const cbX = targetW - cbW - 24;
-        const cbY = Math.round(barH * 0.26);
-        expCtx.drawImage(cbCanvas, cbX, cbY, cbW, cbH);
-
-        expCtx.font = `600 ${Math.round(barH * 0.19)}px monospace`;
-        expCtx.fillStyle = txtCol;
-        expCtx.textAlign = 'center';
-        expCtx.textBaseline = 'top';
-
-        tickLabels.forEach((lbl) => {
-            const rawLeft = parseFloat(lbl.style.left) || 0;
-            const lx = cbX + (rawLeft / 100) * cbW;
-            expCtx.fillText(lbl.textContent || '', lx, cbY + cbH + 3);
-        });
+    // 4. Real Broadcast Legend Overlay (supports default bar, ptype multi-bars, and custom Legend Editor layouts)
+    if (!skipLegend) {
+        renderLegendToExportCanvas(expCtx, targetW, targetH);
     }
 }
 
@@ -1548,6 +1564,10 @@ export async function exportMovieToMp4({
     stopMoviePlayback(false);
 
     const savedScene = getSelectedScene();
+    const savedZoomStyle = document.documentElement.style.zoom;
+    const wasDrawMode = isDrawModeActive();
+    if (wasDrawMode) toggleDrawMode(false);
+
     const totalDuration = getMovieTotalDuration();
     const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
     const dt = 1 / fps;
@@ -1598,9 +1618,23 @@ export async function exportMovieToMp4({
     });
 
     try {
+        // Switch map, draw canvas, and legend into clean 1920x1080 export layout matching Present mode
+        document.documentElement.style.zoom = '1';
+        document.body.classList.add('movie-exporting');
+        setDrawPlaybackState(true, 0, []);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        try {
+            mapRef?.resize?.();
+            updateLegendOverlay();
+            redrawDrawOverlay();
+        } catch (e) {}
+
         const segs = getMovieTimelineSegments();
         let currentSceneId = null;
         let lastShownStep = -1;
+        let activeTransId = null;
+        let trSwitched = false;
+        let trCrossStartSec = null;
         let prevSnapCaptured = false;
 
         for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
@@ -1610,7 +1644,11 @@ export async function exportMovieToMp4({
             const seg = segs.find((s) => t >= s.start && t < s.end) || segs[segs.length - 1];
 
             if (seg.kind === 'scene') {
+                activeTransId = null;
+                trSwitched = false;
+                trCrossStartSec = null;
                 prevSnapCaptured = false;
+
                 const sc = seg.scene;
                 const scIdx = scenes.findIndex((s) => s.id === sc.id);
 
@@ -1626,7 +1664,7 @@ export async function exportMovieToMp4({
                         });
                     }
                     await restoreSceneToMap(sc, scenes[scIdx + 1] || null, { skipCamera: false, forPlayback: true });
-                    await new Promise((r) => requestAnimationFrame(r));
+                    await waitForMapReadyForExport();
                 }
 
                 const elapsed = t - seg.start;
@@ -1649,7 +1687,8 @@ export async function exportMovieToMp4({
                     }
                 }
 
-                setDrawPlaybackState(true, elapsed, sc.drawings || []);
+                setDrawPlaybackState(true, elapsed, sc.drawings || [], 1);
+                await waitForMapReadyForExport(800);
                 compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
 
             } else if (seg.kind === 'transition') {
@@ -1659,50 +1698,83 @@ export async function exportMovieToMp4({
                 const nextScene = scenes[seg.sceneIndex];
                 const prevScene = scenes[seg.sceneIndex - 1];
                 const sameData = prevScene.model === nextScene.model && prevScene.param === nextScene.param && (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null);
+                const needsVisualCrossfade = scenesDifferVisually(prevScene, nextScene);
+
+                if (activeTransId !== seg.sceneId) {
+                    activeTransId = seg.sceneId;
+                    trSwitched = false;
+                    trCrossStartSec = null;
+                    prevSnapCaptured = false;
+                }
 
                 // Capture snapshot of outgoing scene once for overlay transitions
                 if (!prevSnapCaptured && ['fade', 'slide', 'wipe'].includes(tr.type)) {
-                    snapCtx.drawImage(expCanvas, 0, 0);
+                    compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
                     prevSnapCaptured = true;
-                    await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                    currentSceneId = nextScene.id;
+                    lastShownStep = -1;
+                    setDrawPlaybackState(true, 0, []);
+                    await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: false, forPlayback: true });
+                    await waitForMapReadyForExport();
                 }
 
-                if (tr.type === 'panplay') {
-                    const c0 = prevScene.camera;
-                    const c1 = nextScene.camera;
-                    mapRef?.jumpTo({
-                        center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
-                        zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
-                        bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
-                        pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
-                    });
+                if (tr.type === 'panplay' || tr.type === 'fly') {
+                    const prevDrawings = prevScene.drawings || [];
+                    const prevDur = Math.max(0.5, Number(prevScene.duration) || 6);
 
-                    if (sameData && stateManager.globalSteps?.length > 0) {
-                        const pEnd = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
-                        const nStart = nextScene.forecastPlay ? (nextScene.fromStepIndex ?? nextScene.stepIndex ?? 0) : (nextScene.stepIndex ?? 0);
-                        const targetStep = Math.round(pEnd + (nStart - pEnd) * p);
-                        if (targetStep !== lastShownStep) {
-                            lastShownStep = targetStep;
-                            setStepIndex(targetStep);
-                            await renderFrame(targetStep);
+                    if (!trSwitched && prevDrawings.length > 0) {
+                        setDrawPlaybackState(true, prevDur, prevDrawings, Math.max(0, 1 - p * 2.5));
+                    } else {
+                        setDrawPlaybackState(true, 0, []);
+                    }
+
+                    if (tr.type === 'panplay') {
+                        const c0 = prevScene.camera;
+                        const c1 = nextScene.camera;
+                        mapRef?.jumpTo({
+                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
+                            bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
+                            pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
+                        });
+
+                        if (sameData && stateManager.globalSteps?.length > 0) {
+                            const pEnd = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
+                            const nStart = nextScene.forecastPlay ? (nextScene.fromStepIndex ?? nextScene.stepIndex ?? 0) : (nextScene.stepIndex ?? 0);
+                            const targetStep = Math.round(pEnd + (nStart - pEnd) * p);
+                            if (targetStep !== lastShownStep) {
+                                lastShownStep = targetStep;
+                                setStepIndex(targetStep);
+                                await renderFrame(targetStep);
+                            }
                         }
-                    } else if (p >= 0.5 && currentSceneId !== nextScene.id) {
-                        currentSceneId = nextScene.id;
-                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                    } else {
+                        applyFlyCamera(prevScene.camera, nextScene.camera, tr.midpoint, tr.pullBack, p);
                     }
-                    setDrawPlaybackState(false, 0, []);
-                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
 
-                } else if (tr.type === 'fly') {
-                    applyFlyCamera(prevScene.camera, nextScene.camera, tr.midpoint, tr.pullBack, p);
-                    if (p >= 0.5 && currentSceneId !== nextScene.id) {
+                    if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !trSwitched) {
+                        trSwitched = true;
+                        trCrossStartSec = t;
+                        compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
+                        setDrawPlaybackState(true, 0, []);
                         currentSceneId = nextScene.id;
+                        lastShownStep = -1;
                         await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                        await waitForMapReadyForExport();
+                    } else {
+                        await waitForMapReadyForExport(800);
                     }
-                    setDrawPlaybackState(false, 0, []);
-                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
 
+                    if (trSwitched && trCrossStartSec !== null) {
+                        const crossDur = Math.min(0.42, Math.max(0.15, seg.duration * 0.55));
+                        const cf = Math.min(1, (t - trCrossStartSec) / crossDur);
+                        compositeSceneToExportCanvas(expCanvas, expCtx, width, height, snapCanvas, cf, 'fade');
+                    } else {
+                        compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+                    }
                 } else {
+                    setDrawPlaybackState(true, 0, nextScene.drawings || [], 1);
+                    await waitForMapReadyForExport(800);
                     compositeSceneToExportCanvas(expCanvas, expCtx, width, height, snapCanvas, p, tr.type);
                 }
             }
@@ -1755,9 +1827,16 @@ export async function exportMovieToMp4({
     } finally {
         isExporting = false;
         exportCancelled = false;
+        document.body.classList.remove('movie-exporting');
+        document.documentElement.style.zoom = savedZoomStyle;
         setDrawPlaybackState(false, 0, null);
+        if (wasDrawMode && !isDrawModeActive()) {
+            toggleDrawMode(true);
+        }
+        try { mapRef?.resize?.(); } catch (e) {}
         if (savedScene) {
             await restoreSceneToMap(savedScene, null, { skipCamera: false, forPlayback: false });
         }
+        try { updateLegendOverlay(); } catch (e) {}
     }
 }
