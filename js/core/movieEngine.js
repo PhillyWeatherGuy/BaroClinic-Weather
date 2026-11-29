@@ -1397,6 +1397,54 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
             expCtx.drawImage(drawCvs, dsx, dsy, dsw, dsh, 0, 0, targetW, targetH);
         }
 
+        // 2.5. City Labels & Weather Callouts DOM Markers
+        if (mapRef) {
+            const mapCvsRect = mapRef.getContainer().getBoundingClientRect();
+            const scaleX = targetW / mapCvsRect.width;
+            const scaleY = targetH / mapCvsRect.height;
+
+            document.querySelectorAll('.city-callout-node').forEach((node) => {
+                if (node.style.display === 'none') return;
+                const rect = node.getBoundingClientRect();
+                if (rect.right < mapCvsRect.left || rect.left > mapCvsRect.right || rect.bottom < mapCvsRect.top || rect.top > mapCvsRect.bottom) return;
+
+                const dx = (rect.left - mapCvsRect.left) * scaleX;
+                const dy = (rect.top - mapCvsRect.top) * scaleY;
+                const dw = rect.width * scaleX;
+
+                const valEl = node.querySelector('.city-callout-val');
+                const nameEl = node.querySelector('.city-callout-name');
+
+                expCtx.save();
+                expCtx.textAlign = 'center';
+                expCtx.textBaseline = 'top';
+
+                let curY = dy;
+                if (valEl && valEl.style.display !== 'none' && valEl.textContent) {
+                    const vText = valEl.textContent;
+                    const vFontSize = Math.max(12, Math.round(parseFloat(getComputedStyle(valEl).fontSize) * scaleY));
+                    expCtx.font = `800 ${vFontSize}px 'Roboto', sans-serif`;
+                    expCtx.fillStyle = getComputedStyle(valEl).color || '#60a5fa';
+                    expCtx.strokeStyle = '#000000';
+                    expCtx.lineWidth = Math.max(2, vFontSize * 0.12);
+                    expCtx.strokeText(vText, dx + dw / 2, curY);
+                    expCtx.fillText(vText, dx + dw / 2, curY);
+                    curY += vFontSize * 1.15;
+                }
+                if (nameEl && nameEl.style.display !== 'none' && nameEl.textContent) {
+                    const nText = nameEl.textContent;
+                    const nFontSize = Math.max(9, Math.round(parseFloat(getComputedStyle(nameEl).fontSize) * scaleY));
+                    expCtx.font = `700 ${nFontSize}px 'Roboto', sans-serif`;
+                    expCtx.fillStyle = getComputedStyle(nameEl).color || '#f1f5f9';
+                    expCtx.strokeStyle = '#000000';
+                    expCtx.lineWidth = Math.max(1.5, nFontSize * 0.1);
+                    expCtx.strokeText(nText, dx + dw / 2, curY);
+                    expCtx.fillText(nText, dx + dw / 2, curY);
+                }
+                expCtx.restore();
+            });
+        }
+
         // 3. Visual Transition Overlays (Fade / Slide / Wipe)
         if (trSnapshot && trProgress < 1 && ['fade', 'slide', 'wipe'].includes(trType)) {
             expCtx.save();
