@@ -1408,11 +1408,75 @@ export function initHighlightOverlay(map) {
     ensureShadowCanvas();
 }
 
+const spotlightGeometryCache = new Map();
+
+function getHighlightCacheKey(keys = []) {
+    return [...keys].sort().join('|');
+}
+
+function computeUnionAndMask(features) {
+    if (!features || features.length === 0) return { outline: null, dimMask: null };
+    if (typeof window.turf === 'undefined') {
+        return { outline: { type: 'FeatureCollection', features }, dimMask: EMPTY_FC };
+    }
+    const turf = window.turf;
+    const worldPoly = turf.polygon([WORLD_RING]);
+
+    let merged = features[0];
+    if (features.length > 1) {
+        try {
+            merged = turf.union(turf.featureCollection(features)) || features[0];
+        } catch (err) {
+            merged = features[0];
+            for (let i = 1; i < features.length; i++) {
+                try {
+                    const next = turf.union(turf.featureCollection([merged, features[i]]));
+                    if (next) merged = next;
+                } catch (e) {}
+            }
+        }
+    }
+
+    let dimMask = null;
+    try {
+        dimMask = turf.difference(turf.featureCollection([worldPoly, merged]));
+    } catch (err) {
+        dimMask = null;
+    }
+
+    return {
+        outline: { type: 'FeatureCollection', features: [merged] },
+        dimMask: dimMask ? { type: 'FeatureCollection', features: [dimMask] } : EMPTY_FC
+    };
+}
+
 export function getHighlightSnapshot() {
     return {
         keys: Array.from(selectedFeaturesMap.keys()),
         style: getHighlightStyle()
     };
+}
+
+export async function precomputeHighlightSnapshot(snap = null) {
+    if (!snap || !Array.isArray(snap.keys) || snap.keys.length === 0) return;
+    const cacheKey = getHighlightCacheKey(snap.keys);
+    if (spotlightGeometryCache.has(cacheKey)) return;
+
+    const cats = Array.from(new Set(snap.keys.map((k) => k.split(':')[0]).filter(Boolean)));
+    await Promise.all(cats.map((c) => loadRegionCategory(c)));
+
+    const features = snap.keys
+        .map((k) => regionCache[k.split(':')[0]]?.byKey[k])
+        .filter(Boolean);
+
+    if (features.length > 0) {
+        const computed = computeUnionAndMask(features);
+        if (spotlightGeometryCache.size > 8) {
+            const firstKey = spotlightGeometryCache.keys().next().value;
+            spotlightGeometryCache.delete(firstKey);
+        }
+        spotlightGeometryCache.set(cacheKey, computed);
+    }
 }
 
 export async function loadHighlightSnapshot(snap = null) {
@@ -1437,13 +1501,14 @@ export async function loadHighlightSnapshot(snap = null) {
         return;
     }
 
-    const cats = Array.from(new Set(snap.keys.map((k) => k.split(':')[0]).filter(Boolean)));
-    await Promise.all(cats.map((c) => loadRegionCategory(c)));
+    const cacheKey = getHighlightCacheKey(snap.keys);
+    if (!spotlightGeometryCache.has(cacheKey)) {
+        await precomputeHighlightSnapshot(snap);
+    }
 
     selectedFeaturesMap.clear();
     snap.keys.forEach((k) => {
-        const cat = k.split(':')[0];
-        const feat = regionCache[cat]?.byKey[k];
+        const feat = regionCache[k.split(':')[0]]?.byKey[k];
         if (feat) selectedFeaturesMap.set(k, feat);
     });
 
@@ -1451,7 +1516,14 @@ export async function loadHighlightSnapshot(snap = null) {
         highlightStyle = { ...highlightStyle, ...snap.style };
     }
 
-    buildSpotlightGeometry();
+    const cached = spotlightGeometryCache.get(cacheKey);
+    if (cached) {
+        activeOutlineGeoJSON = cached.outline;
+        activeDimMaskGeoJSON = cached.dimMask;
+    } else {
+        buildSpotlightGeometry();
+    }
+
     applyHighlightLayers(mapRef);
     rebuildShadowShapes();
     notifyStatusChange();
