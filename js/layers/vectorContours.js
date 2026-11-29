@@ -1491,6 +1491,15 @@ export async function updateVectorContours(step, forceUpdate = false) {
     if (preloadStartedFor !== masterData) startPreload(masterData, stepNum);
 }
 
+export function flushVectorContours() {
+    if (pendingApply && activeMasterContours?.steps) {
+        const p = pendingApply;
+        pendingApply = null;
+        applyQueued = false;
+        applyStep(p.stepNum, activeMasterContours, p.rawStep, p.force);
+    }
+}
+
 export async function preloadAllContours() {
     const masterData = await loadMasterContourFile();
     if (masterData?.steps && preloadStartedFor !== masterData) startPreload(masterData, currentVisibleStep);
