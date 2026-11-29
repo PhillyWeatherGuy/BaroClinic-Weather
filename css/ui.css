@@ -6733,3 +6733,113 @@ body.light-mode .mv-preview-timer {
     cursor: grabbing;
     transform: scale(1.1);
 }
+
+/* ==========================================
+   FULLSCREEN PRESENTATION MODE (PHASE 4)
+   ========================================== */
+body.movie-presenting #top-nav,
+body.movie-presenting #desktop-param-categories,
+body.movie-presenting .left-tool-rail,
+body.movie-presenting #timeline-container,
+body.movie-presenting #movie-editor-panel,
+body.movie-presenting #basemap-editor-panel,
+body.movie-presenting #legend-editor-panel,
+body.movie-presenting .highlight-picking-bar,
+body.movie-presenting .legend-edit-pencil-btn,
+body.movie-presenting #radar-tools-container,
+body.movie-presenting .sub-nav-bar {
+    display: none !important;
+}
+
+body.movie-presenting #map,
+body.movie-presenting #globe-container {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+body.movie-presenting .legend-dock-wrap {
+    left: 0 !important;
+    top: 14px !important;
+    padding: 6px 18px !important;
+}
+
+/* Discreet On-Hover Presenter HUD */
+.movie-present-hud {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 30px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    user-select: none;
+}
+
+body.movie-presenting .movie-present-hud {
+    display: flex;
+}
+
+.movie-present-hud.is-active,
+.movie-present-hud:hover {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.mv-hud-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    color: #cbd5e1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mv-hud-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.mv-hud-btn.is-exit:hover {
+    background: rgba(239, 68, 68, 0.22);
+    color: #ef4444;
+}
+
+.mv-hud-badge {
+    font-family: 'Roboto', -apple-system, sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.08);
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+
+.mv-hud-sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.18);
+    margin: 0 2px;
+}
