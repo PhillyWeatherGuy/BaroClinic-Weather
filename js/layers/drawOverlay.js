@@ -1168,6 +1168,7 @@ function drawObject(obj) {
 
     const fadeDirs = getNormalizedFadeDirs(obj);
     const opacity = Number.isFinite(obj.opacity) ? obj.opacity : (obj.type === 'highlighter' ? 0.45 : 1.0);
+    if (opacity <= 0.001) return;
     const eff = getObjEffect(obj);
     const needsScratch = obj.type === 'highlighter' || fadeDirs.length > 0 || opacity < 0.999;
 
@@ -1261,7 +1262,7 @@ function drawObject(obj) {
     }
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0.05, Math.min(1.0, opacity));
+    ctx.globalAlpha = Math.max(0, Math.min(1.0, opacity));
     applyCanvasShadowEffect(ctx, obj);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(scratchCanvas, 0, 0);
@@ -1366,7 +1367,7 @@ function redrawAll() {
         });
         if (activeDraft && activeDraft.type !== 'highlighter') drawObject(activeDraft);
     }
-    if (drawModeActive && selectedObjId) {
+    if (drawModeActive && !animPlaybackActive && selectedObjId) {
         const sel = objects.find((o) => o.id === selectedObjId);
         if (sel) drawSelectionBox(sel);
     }
@@ -2990,5 +2991,9 @@ export function setDrawPlaybackState(active, elapsedSec = 0, listOverride = null
     animElapsedSec = Number(elapsedSec) || 0;
     animPlaybackList = listOverride;
     animGlobalAlpha = Math.max(0, Math.min(1, Number(globalAlpha) ?? 1));
+    redrawAll();
+}
+
+export function redrawDrawOverlay() {
     redrawAll();
 }
