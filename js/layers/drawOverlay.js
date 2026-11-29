@@ -1264,21 +1264,8 @@ function drawSelectionBox(obj) {
     const b = getObjectBounds(obj);
     if (!b) return;
     ctx.save();
-    // Top rotation stalk + handle
-    const rcx = b.x + b.w / 2;
-    const rcy = b.y - 22;
-    ctx.strokeStyle = '#2563eb';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(rcx, b.y);
-    ctx.lineTo(rcx, rcy);
-    ctx.stroke();
+    applyObjRotation(ctx, obj);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(rcx, rcy, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
@@ -1300,6 +1287,23 @@ function drawSelectionBox(obj) {
         ctx.fill();
         ctx.stroke();
     });
+
+    // Top rotation stalk + handle rotates with the shape
+    const rcx = b.x + b.w / 2;
+    const rcy = b.y - 22;
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(rcx, b.y);
+    ctx.lineTo(rcx, rcy);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(rcx, rcy, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.restore();
 }
 
@@ -2525,8 +2529,14 @@ function attachCanvasEvents() {
             interaction.obj.rotationDeg = angDeg;
             redrawAll();
         } else if (interaction.kind === 'resize') {
-            const dx = pos.x - interaction.startX;
-            const dy = pos.y - interaction.startY;
+            let dx = pos.x - interaction.startX;
+            let dy = pos.y - interaction.startY;
+            if (interaction.obj.rotationDeg) {
+                const uPos = unrotatePoint(pos.x, pos.y, interaction.obj);
+                const uStart = unrotatePoint(interaction.startX, interaction.startY, interaction.obj);
+                dx = uPos.x - uStart.x;
+                dy = uPos.y - uStart.y;
+            }
             interaction.didMove = true;
             const ob = interaction.origBounds;
             let nx = ob.x, ny = ob.y, nw = ob.w, nh = ob.h;
