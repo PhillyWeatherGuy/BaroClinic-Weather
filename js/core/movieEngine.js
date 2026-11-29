@@ -1375,7 +1375,7 @@ export function cancelMovieExport() {
     exportCancelled = true;
 }
 
-fasync function waitForMapReadyForExport(timeoutMs = 1500) {
+async function waitForMapReadyForExport(timeoutMs = 1500) {
     if (!mapRef) return;
     flushVectorContours();
 
