@@ -1495,3 +1495,74 @@ export async function preloadAllContours() {
     const masterData = await loadMasterContourFile();
     if (masterData?.steps && preloadStartedFor !== masterData) startPreload(masterData, currentVisibleStep);
 }
+
+/**
+ * 🌟 Quietly fetches & decodes a future scene's contours into memory without touching the active map.
+ */
+export async function stageContourAsset(manifest, model, param, runObj = null, signal = null) {
+    if (!manifest) return null;
+    const m = (manifest.model || model || 'ecmwf').toLowerCase();
+    const p = (param || manifest.parameter || '2t').toLowerCase();
+    const targetDate = manifest.date || (runObj ? `${runObj.year}${runObj.month}${runObj.day}` : '');
+    const runCycle = (manifest.run || runObj?.cycle || '').toLowerCase();
+    const memberRange = manifest.member_range || '';
+    const key = `${m}_${p}_${targetDate}_${runCycle}_${memberRange}`;
+
+    const baseUrl = stateManager.DEFAULT_BASE_URL || stateManager.BASE_URL;
+    const cycleWithZ = runCycle ? (runCycle.endsWith('z') ? runCycle : `${runCycle}z`) : '';
+    const cycleNoZ = runCycle ? runCycle.replace(/z$/, '') : '';
+    const contourParam = (p === 'pva' || p === 'z500_anom') ? 'z500' : (p.startsWith('w') ? p.replace('w', 'z') : p);
+
+    const urlsToTry = [];
+    if (memberRange && memberRange !== 'm01-m10') {
+        if (targetDate && runCycle) {
+            if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json`);
+        }
+        urlsToTry.push(`${baseUrl}${m}_${contourParam}_contours_${memberRange}.json`);
+    }
+    if (p === 'pva' || p === 'z500_anom' || p.startsWith('w')) {
+        if (targetDate && runCycle) {
+            if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleWithZ}_contours.json`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleNoZ}_contours.json`);
+        }
+        urlsToTry.push(`${baseUrl}${m}_${contourParam}_contours.json`);
+    }
+    if (targetDate && runCycle) {
+        if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${p}_${targetDate}_${cycleWithZ}_contours.json`);
+        if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${p}_${targetDate}_${cycleNoZ}_contours.json`);
+    }
+    urlsToTry.push(`${baseUrl}${m}_${p}_contours.json`);
+    if (p === '2t' || p.includes('temp')) urlsToTry.push(`${baseUrl}${m}_tmp2m_contours.json`);
+
+    for (const url of urlsToTry) {
+        if (signal?.aborted) return null;
+        try {
+            const resp = await fetch(url, { signal, cache: 'default' });
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            if (!data || !data.steps) continue;
+
+            let contourBinary = null;
+            if (data.binary?.file && typeof DecompressionStream !== 'undefined') {
+                const binResp = await fetch(`${baseUrl}${data.binary.file}`, { signal, cache: 'default' });
+                if (binResp.ok) {
+                    contourBinary = await decodeContourBinary(await binResp.arrayBuffer(), data.binary.scale || 1000);
+                }
+            }
+            return { key, masterData: data, contourBinary };
+        } catch (e) {
+            if (e.name === 'AbortError') return null;
+        }
+    }
+    return null;
+}
+
+export function injectStagedContourAsset(staged) {
+    if (!staged || !staged.masterData) return;
+    activeMasterKey = staged.key;
+    activeMasterContours = staged.masterData;
+    activeContourBinary = staged.contourBinary || null;
+    fetchPromise = Promise.resolve(activeMasterContours);
+    preloadStartedFor = activeMasterContours;
+}
