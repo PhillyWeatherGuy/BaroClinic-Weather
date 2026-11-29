@@ -2951,3 +2951,251 @@ export function loadLegendSnapshot(snapJson) {
     historyIndex = 0;
     notifySelectionChange();
 }
+
+export function renderLegendToExportCanvas(expCtx, targetW, targetH) {
+    if (!canvasRoot || canvasRoot.style.display === 'none') return;
+
+    renderColorKeyCanvas();
+    syncLayerOrderIntegrity();
+
+    const rootRect = canvasRoot.getBoundingClientRect();
+    const baseW = rootRect.width || targetW;
+    const baseH = rootRect.height || targetH;
+    const sx = targetW / baseW;
+    const sy = targetH / baseH;
+
+    const toExpRect = (r) => ({
+        x: (r.left - rootRect.left) * sx,
+        y: (r.top - rootRect.top) * sy,
+        w: r.width * sx,
+        h: r.height * sy
+    });
+
+    const applyShadowEff = (eff, fallbackCol) => {
+        if (!eff || eff.type === 'none') return;
+        const rad = ((eff.direction ?? -45) * Math.PI) / 180;
+        const dist = ((eff.offset ?? 20) / 100) * 20 * sx;
+        if (eff.type === 'drop') {
+            expCtx.shadowColor = hexToRgba(eff.color || '#000000', (eff.transparency ?? 50) / 100);
+            expCtx.shadowBlur = ((eff.blur ?? 10) / 100) * 18 * sx;
+            expCtx.shadowOffsetX = Math.cos(rad) * dist;
+            expCtx.shadowOffsetY = -Math.sin(rad) * dist;
+        } else if (eff.type === 'glow' || eff.type === 'neon') {
+            const t = Math.max(0, Math.min(1, (eff.intensity ?? 40) / 100));
+            expCtx.shadowColor = hexToRgba(eff.color || fallbackCol, 0.45 + t * 0.5);
+            expCtx.shadowBlur = (6 + t * 18) * sx;
+            expCtx.shadowOffsetX = 0;
+            expCtx.shadowOffsetY = 0;
+        }
+    };
+
+    for (const id of layerOrder) {
+        const item = elementsMap[id];
+        const el = getElementDom(id);
+        if (!item || item.deleted || !el || el.style.display === 'none') continue;
+
+        const elRect = el.getBoundingClientRect();
+        if (elRect.width <= 0 || elRect.height <= 0) continue;
+
+        const s = item.style || {};
+        const opacity = Number.isFinite(s.opacity) ? s.opacity : 1;
+        if (opacity <= 0.001) continue;
+
+        const rotDeg = Number.isFinite(s.rotation) ? s.rotation : 0;
+        const box = (freeLayoutActive && Number.isFinite(item.x))
+            ? { x: item.x * sx, y: item.y * sy, w: item.w * sx, h: item.h * sy }
+            : toExpRect(elRect);
+
+        expCtx.save();
+        expCtx.globalAlpha = opacity;
+
+        if (rotDeg !== 0) {
+            const cx = box.x + box.w / 2;
+            const cy = box.y + box.h / 2;
+            expCtx.translate(cx, cy);
+            expCtx.rotate((rotDeg * Math.PI) / 180);
+            expCtx.translate(-cx, -cy);
+        }
+
+        if (item.kind === 'box') {
+            const cs = getComputedStyle(el);
+            applyShadowEff(s.effect, '#3b82f6');
+            expCtx.fillStyle = cs.backgroundColor || 'rgba(19, 23, 34, 0.92)';
+            expCtx.fillRect(box.x, box.y, box.w, box.h);
+            expCtx.shadowColor = 'transparent';
+            expCtx.shadowBlur = 0;
+
+            const topW = parseFloat(cs.borderTopWidth) || 0;
+            const botW = parseFloat(cs.borderBottomWidth) || 0;
+            const leftW = parseFloat(cs.borderLeftWidth) || 0;
+            const rightW = parseFloat(cs.borderRightWidth) || 0;
+            if (topW > 0) {
+                expCtx.fillStyle = cs.borderTopColor;
+                expCtx.fillRect(box.x, box.y, box.w, topW * sy);
+            }
+            if (botW > 0) {
+                expCtx.fillStyle = cs.borderBottomColor;
+                expCtx.fillRect(box.x, box.y + box.h - botW * sy, box.w, botW * sy);
+            }
+            if (leftW > 0) {
+                expCtx.fillStyle = cs.borderLeftColor;
+                expCtx.fillRect(box.x, box.y, leftW * sx, box.h);
+            }
+            if (rightW > 0) {
+                expCtx.fillStyle = cs.borderRightColor;
+                expCtx.fillRect(box.x + box.w - rightW * sx, box.y, rightW * sx, box.h);
+            }
+        } else if (item.kind === 'text') {
+            const contentEl = el.querySelector('.legend-section-content');
+            if (contentEl) {
+                const cs = getComputedStyle(contentEl);
+                const cBox = toExpRect(contentEl.getBoundingClientRect());
+                const eff = s.effect || {};
+                const bgCol = cs.backgroundColor;
+                if (bgCol && bgCol !== 'rgba(0, 0, 0, 0)' && bgCol !== 'transparent') {
+                    const rad = (parseFloat(cs.borderTopLeftRadius) || 0) * sx;
+                    expCtx.fillStyle = bgCol;
+                    expCtx.beginPath();
+                    expCtx.roundRect(cBox.x, cBox.y, cBox.w, cBox.h, rad);
+                    expCtx.fill();
+                }
+
+                const textStr = item.text || contentEl.dataset.text || contentEl.textContent || '';
+                const fSize = Math.max(8, (parseFloat(cs.fontSize) || 13) * sy);
+                const padL = (parseFloat(cs.paddingLeft) || 0) * sx;
+                const padR = (parseFloat(cs.paddingRight) || 0) * sx;
+                const align = cs.textAlign === 'center' ? 'center' : (cs.textAlign === 'right' ? 'right' : 'left');
+                const tx = align === 'center'
+                    ? cBox.x + cBox.w / 2
+                    : (align === 'right' ? cBox.x + cBox.w - padR : cBox.x + padL);
+                const ty = cBox.y + cBox.h / 2;
+
+                expCtx.font = `${cs.fontStyle || 'normal'} ${cs.fontWeight || '700'} ${fSize}px ${cs.fontFamily || "'Roboto', sans-serif"}`;
+                expCtx.textAlign = align;
+                expCtx.textBaseline = 'middle';
+
+                applyShadowEff(eff, getEffectiveTextColor(id, s));
+
+                if (eff.type === 'outline') {
+                    expCtx.strokeStyle = eff.color || '#000000';
+                    expCtx.lineWidth = Math.max(1, ((eff.thickness ?? 50) / 100) * fSize * 0.22);
+                    expCtx.lineJoin = 'round';
+                    expCtx.strokeText(textStr, tx, ty);
+                }
+
+                if (eff.type === 'hollow' || eff.type === 'splice') {
+                    if (eff.type === 'splice') {
+                        const d = getDirectionOffset(eff.direction ?? -45, eff.offset ?? 20, fSize);
+                        expCtx.fillStyle = eff.color || '#6b7280';
+                        expCtx.fillText(textStr, tx + d.dx * sx, ty + d.dy * sy);
+                    }
+                    expCtx.strokeStyle = getEffectiveTextColor(id, s);
+                    expCtx.lineWidth = Math.max(1, ((eff.thickness ?? 50) / 100) * fSize * 0.22);
+                    expCtx.lineJoin = 'round';
+                    expCtx.strokeText(textStr, tx, ty);
+                } else {
+                    expCtx.fillStyle = cs.color || getEffectiveTextColor(id, s);
+                    expCtx.fillText(textStr, tx, ty);
+                }
+            }
+        } else if (item.kind === 'colorbar') {
+            applyShadowEff(s.effect, '#3b82f6');
+            const ptypeWrap = el.querySelector('#legend-ptype-wrap');
+            if (ptypeWrap && ptypeWrap.style.display !== 'none') {
+                el.querySelectorAll('.legend-ptype-item').forEach((pItem) => {
+                    const lbl = pItem.querySelector('.legend-ptype-label');
+                    if (lbl) {
+                        const lBox = toExpRect(lbl.getBoundingClientRect());
+                        const lcs = getComputedStyle(lbl);
+                        const fSize = Math.max(7, (parseFloat(lcs.fontSize) || 10) * sy);
+                        expCtx.font = `${lcs.fontWeight || '700'} ${fSize}px ${lcs.fontFamily || "'Roboto', sans-serif"}`;
+                        expCtx.fillStyle = lcs.color || '#f8fafc';
+                        expCtx.textAlign = 'center';
+                        expCtx.textBaseline = 'middle';
+                        expCtx.fillText(lbl.textContent || '', lBox.x + lBox.w / 2, lBox.y + lBox.h / 2);
+                    }
+                    const bar = pItem.querySelector('.legend-ptype-bar');
+                    if (bar) {
+                        const bBox = toExpRect(bar.getBoundingClientRect());
+                        const bcs = getComputedStyle(bar);
+                        bar.querySelectorAll('span').forEach((seg) => {
+                            const segBox = toExpRect(seg.getBoundingClientRect());
+                            if (segBox.w > 0 && segBox.h > 0) {
+                                expCtx.fillStyle = getComputedStyle(seg).backgroundColor;
+                                expCtx.fillRect(segBox.x, segBox.y, Math.max(1, segBox.w + 0.5), segBox.h);
+                            }
+                        });
+                        const bw = parseFloat(bcs.borderTopWidth) || 0;
+                        if (bw > 0) {
+                            expCtx.strokeStyle = bcs.borderTopColor;
+                            expCtx.lineWidth = bw * sx;
+                            expCtx.strokeRect(bBox.x, bBox.y, bBox.w, bBox.h);
+                        }
+                    }
+                });
+            } else {
+                const cbCanvas = el.querySelector('#legend-colorbar-canvas');
+                if (cbCanvas && cbCanvas.width > 0) {
+                    const cBox = toExpRect(cbCanvas.getBoundingClientRect());
+                    const ccs = getComputedStyle(cbCanvas);
+                    expCtx.drawImage(cbCanvas, cBox.x, cBox.y, cBox.w, cBox.h);
+                    const bw = parseFloat(ccs.borderTopWidth) || 0;
+                    if (bw > 0) {
+                        expCtx.strokeStyle = ccs.borderTopColor;
+                        expCtx.lineWidth = bw * sx;
+                        expCtx.strokeRect(cBox.x, cBox.y, cBox.w, cBox.h);
+                    }
+                }
+                expCtx.shadowColor = 'transparent';
+                expCtx.shadowBlur = 0;
+                el.querySelectorAll('.legend-tick-label').forEach((lbl) => {
+                    const lBox = toExpRect(lbl.getBoundingClientRect());
+                    const lcs = getComputedStyle(lbl);
+                    const fSize = Math.max(7, (parseFloat(lcs.fontSize) || 10) * sy);
+                    expCtx.font = `${lcs.fontWeight || '600'} ${fSize}px ${lcs.fontFamily || 'monospace'}`;
+                    expCtx.fillStyle = lcs.color || '#e2e8f0';
+                    expCtx.textAlign = 'center';
+                    expCtx.textBaseline = 'top';
+                    expCtx.fillText(lbl.textContent || '', lBox.x + lBox.w / 2, lBox.y);
+                });
+            }
+        } else if (item.kind === 'shape') {
+            const shapeEl = el.querySelector('.legend-shape-node');
+            if (shapeEl) {
+                const sBox = toExpRect(shapeEl.getBoundingClientRect());
+                const scs = getComputedStyle(shapeEl);
+                applyShadowEff(s.effect, s.fillColor || '#3b82f6');
+                expCtx.fillStyle = scs.backgroundColor || s.fillColor || '#2563eb';
+                if (item.shapeType === 'circle') {
+                    expCtx.beginPath();
+                    expCtx.ellipse(sBox.x + sBox.w / 2, sBox.y + sBox.h / 2, sBox.w / 2, sBox.h / 2, 0, 0, Math.PI * 2);
+                    expCtx.fill();
+                    if ((s.borderWidth ?? 1.5) > 0) {
+                        expCtx.strokeStyle = scs.borderTopColor || '#ffffff';
+                        expCtx.lineWidth = (s.borderWidth ?? 1.5) * sx;
+                        expCtx.stroke();
+                    }
+                } else {
+                    const rad = item.shapeType === 'line' ? 0 : (s.borderRadius ?? 0) * sx;
+                    expCtx.beginPath();
+                    expCtx.roundRect(sBox.x, sBox.y, sBox.w, sBox.h, rad);
+                    expCtx.fill();
+                    if (item.shapeType !== 'line' && (s.borderWidth ?? 1.5) > 0) {
+                        expCtx.strokeStyle = scs.borderTopColor || '#ffffff';
+                        expCtx.lineWidth = (s.borderWidth ?? 1.5) * sx;
+                        expCtx.stroke();
+                    }
+                }
+            }
+        } else if (item.kind === 'image') {
+            const imgEl = el.querySelector('.legend-custom-img');
+            if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+                const iBox = toExpRect(imgEl.getBoundingClientRect());
+                applyShadowEff(s.effect, '#3b82f6');
+                expCtx.drawImage(imgEl, iBox.x, iBox.y, iBox.w, iBox.h);
+            }
+        }
+
+        expCtx.restore();
+    }
+}
