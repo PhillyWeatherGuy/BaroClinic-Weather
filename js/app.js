@@ -47,6 +47,7 @@ import {
 import { initLegendOverlay, updateLegendOverlay } from './layers/legendOverlay.js';
 import { initDrawOverlay } from './layers/drawOverlay.js';
 import { initLegendEditor } from './components/legendEditor.js';
+import { initMovieEditor } from './components/movieEditor.js';
 
 // 🛰️ Real-Time Radar Engine
 import { initRadarMode, destroyRadarMode, updateRadarUnitLabels } from './components/radarUI.js';
@@ -985,7 +986,7 @@ function readMapBaseColors(keepLineGeometry = false) {
     return { land, water, borders: borderColors, borderMinZooms };
 }
 
-function applyBasemapOverrides() {
+export function applyBasemapOverrides() {
     if (!map || !map.getStyle()) return;
 
     const overrides = stateManager.basemapOverrides || {};
@@ -1393,7 +1394,11 @@ export function initLayer(shaderType = null) {
     updateLegendOverlay();
 }
 
-async function renderFrame(globalIdx) {
+export function getShaderLayer() {
+    return customShaderLayer;
+}
+
+export async function renderFrame(globalIdx) {
     syncEnsembleGrid();
     if (!stateManager.manifest || !stateManager.globalSteps || stateManager.globalSteps.length === 0) return;
     
@@ -1786,6 +1791,7 @@ map.on('load', async () => {
     initLegendOverlay(map);
     initDrawOverlay(map);
     initLegendEditor();
+    initMovieEditor(map);
 
     // Keep Legend synced in Radar mode too (product changes & frame scrubbing)
     document.getElementById('radar-product-select')?.addEventListener('change', () => updateLegendOverlay());
