@@ -10,7 +10,9 @@ import {
     getDrawingsSnapshot,
     loadDrawingsSnapshot,
     getDrawCanvasElement,
-    setDrawPlaybackState
+    setDrawPlaybackState,
+    toggleDrawMode,
+    isDrawModeActive
 } from '../layers/drawOverlay.js';
 import {
     getLegendSnapshot,
@@ -44,11 +46,13 @@ let isRestoring = false;
 let previewState = {
     active: false,
     rafId: null,
-    mode: 'scene', // 'scene' | 'full'
+    mode: 'scene', // 'scene' | 'full' | 'present'
     sceneId: null,
+    sceneIndex: 0,
     matteEl: null,
     isWaitingForSpace: false,
-    spaceResumeFn: null
+    spaceResumeFn: null,
+    abortFn: null
 };
 
 let transCanvas = null;
@@ -811,6 +815,11 @@ export async function startFullMoviePlayback(fromZero = true) {
 
     previewState.active = true;
     previewState.mode = 'full';
+    if (fromZero) playheadSec = 0;
+    notifyChange();
+
+    await runFullMovieLoop(0, false);
+}
 
     const matte = ensurePreviewMatte();
     layoutPreviewMatte();
@@ -998,5 +1007,287 @@ export async function startFullMoviePlayback(fromZero = true) {
 
     if (previewState.active) {
         stopMoviePlayback(false);
+    }
+}
+
+/* =========================================================================
+   PHASE 4: FULLSCREEN PRESENTATION MODE
+   ========================================================================= */
+
+export function isPresenting() {
+    return Boolean(previewState.active && previewState.mode === 'present');
+}
+
+export function getCurrentPresentSceneIndex() {
+    return previewState.sceneIndex || 0;
+}
+
+export async function startPresentation() {
+    if (scenes.length === 0) return;
+
+    // Enter browser fullscreen if available
+    try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+        }
+    } catch (e) {}
+
+    document.body.classList.add('movie-presenting');
+    stopMoviePlayback(false);
+
+    previewState.active = true;
+    previewState.mode = 'present';
+    notifyChange();
+
+    await runFullMovieLoop(0, true);
+}
+
+export async function stopPresentation() {
+    if (document.body.classList.contains('movie-presenting')) {
+        document.body.classList.remove('movie-presenting');
+    }
+    if (isDrawModeActive()) {
+        toggleDrawMode(false);
+    }
+    try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+        }
+    } catch (e) {}
+
+    stopMoviePlayback(true);
+}
+
+export function jumpToPrevScene() {
+    if (!previewState.active || scenes.length === 0) return;
+    const targetIdx = Math.max(0, (previewState.sceneIndex || 0) - 1);
+    restartMovieAtSceneIndex(targetIdx);
+}
+
+export function jumpToNextScene() {
+    if (!previewState.active || scenes.length === 0) return;
+    if (advanceMovieIfWaiting()) return;
+    const targetIdx = Math.min(scenes.length - 1, (previewState.sceneIndex || 0) + 1);
+    restartMovieAtSceneIndex(targetIdx);
+}
+
+export function togglePresentLiveDrawing() {
+    if (!isPresenting()) return;
+    toggleDrawMode();
+}
+
+async function restartMovieAtSceneIndex(targetIdx) {
+    if (typeof previewState.abortFn === 'function') {
+        previewState.abortFn();
+    }
+    stopMoviePlayback(false);
+    previewState.active = true;
+    previewState.mode = document.body.classList.contains('movie-presenting') ? 'present' : 'full';
+    notifyChange();
+    await runFullMovieLoop(targetIdx, false);
+}
+
+// Full movie sequence runner shared by Play From Start and Present Mode
+async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
+    const isPresent = previewState.mode === 'present';
+    const matte = ensurePreviewMatte();
+
+    if (!isPresent) {
+        layoutPreviewMatte();
+        matte.style.display = 'block';
+    } else {
+        matte.style.display = 'none';
+    }
+
+    const timerEl = matte.querySelector('#mv-preview-timer');
+    const hintEl = matte.querySelector('#mv-preview-hint');
+    if (hintEl) hintEl.style.display = 'none';
+
+    const totalDur = getMovieTotalDuration();
+    let aborted = false;
+    previewState.abortFn = () => { aborted = true; };
+
+    for (let i = startIndex; i < scenes.length; i++) {
+        if (!previewState.active || aborted) break;
+
+        previewState.sceneIndex = i;
+        const scene = scenes[i];
+        const nextScene = scenes[i + 1] || null;
+
+        // 1. Transition into scene (if i > 0 and not cut)
+        if (i > 0 && scene.transitionIn && scene.transitionIn.type !== 'cut' && (scene.transitionIn.duration || 0) > 0) {
+            const tr = scene.transitionIn;
+            const trDur = Math.max(0.2, Number(tr.duration) || 1.6);
+            const prevScene = scenes[i - 1];
+
+            if (['fade', 'slide', 'wipe'].includes(tr.type)) {
+                captureTransitionSnapshot();
+            }
+
+            let dataSwitched = false;
+            if (tr.type !== 'fly') {
+                await restoreSceneToMap(scene, nextScene);
+            }
+
+            const trStartMs = performance.now();
+            await new Promise((resolve) => {
+                const trTick = async (now) => {
+                    if (!previewState.active || aborted) { resolve(); return; }
+                    const trElapsed = (now - trStartMs) / 1000;
+                    const p = Math.min(1, trElapsed / trDur);
+
+                    if (!isPresent && timerEl) {
+                        const m = Math.floor(playheadSec / 60);
+                        const s = (playheadSec % 60).toFixed(1).padStart(4, '0');
+                        const tm = Math.floor(totalDur / 60);
+                        const ts = (totalDur % 60).toFixed(1).padStart(4, '0');
+                        timerEl.textContent = `${m}:${s} / ${tm}:${ts}`;
+                    }
+                    updateLivePlayheadUI();
+
+                    if (tr.type === 'fly') {
+                        applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
+                        if (p >= 0.5 && !dataSwitched) {
+                            dataSwitched = true;
+                            restoreSceneToMap(scene, nextScene).catch(() => {});
+                        }
+                    } else if (tr.type === 'zoom') {
+                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                        const c0 = prevScene.camera;
+                        const c1 = scene.camera;
+                        mapRef?.jumpTo({
+                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
+                            bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
+                            pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
+                        });
+                    } else if (tr.type === 'spin') {
+                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                        const c0 = prevScene.camera;
+                        const c1 = scene.camera;
+                        mapRef?.jumpTo({
+                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom
+                        });
+                    } else {
+                        renderTransitionVisual(tr.type, p);
+                    }
+
+                    if (p < 1) {
+                        previewState.rafId = requestAnimationFrame(trTick);
+                    } else {
+                        hideTransitionCanvas();
+                        if (tr.type === 'fly' && !dataSwitched) {
+                            restoreSceneToMap(scene, nextScene).catch(() => {});
+                        }
+                        resolve();
+                    }
+                };
+                previewState.rafId = requestAnimationFrame(trTick);
+            });
+        } else {
+            await restoreSceneToMap(scene, nextScene);
+        }
+
+        if (!previewState.active || aborted) break;
+        previewState.sceneId = scene.id;
+        selectMovieItem('scene', scene.id);
+
+        // 2. Play through Scene Duration
+        const scDur = Math.max(0.5, Number(scene.duration) || 6);
+        const scStartMs = performance.now();
+        let lastStep = -1;
+
+        await new Promise((resolve) => {
+            const scTick = (now) => {
+                if (!previewState.active || aborted) { resolve(); return; }
+                const elapsed = (now - scStartMs) / 1000;
+                const p = Math.min(1, elapsed / scDur);
+
+                if (!isPresent && timerEl) {
+                    const m = Math.floor(playheadSec / 60);
+                    const s = (playheadSec % 60).toFixed(1).padStart(4, '0');
+                    const tm = Math.floor(totalDur / 60);
+                    const ts = (totalDur % 60).toFixed(1).padStart(4, '0');
+                    timerEl.textContent = `${m}:${s} / ${tm}:${ts}`;
+                }
+                updateLivePlayheadUI();
+
+                applyCameraAtProgress(scene, p);
+
+                if (scene.forecastPlay && stateManager.globalSteps?.length > 0) {
+                    const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
+                    const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
+                    const count = toIdx - fromIdx + 1;
+                    const fps = Math.max(1, Number(scene.forecastFps) || 4);
+                    const stepOffset = scene.forecastLoop ? (Math.floor(elapsed * fps) % count) : Math.min(count - 1, Math.floor(elapsed * fps));
+                    const targetIdx = fromIdx + stepOffset;
+                    if (targetIdx !== lastStep) {
+                        lastStep = targetIdx;
+                        setStepIndex(targetIdx);
+                        renderFrame(targetIdx);
+                    }
+                }
+
+                setDrawPlaybackState(true, elapsed, scene.drawings || []);
+
+                if (elapsed < scDur) {
+                    previewState.rafId = requestAnimationFrame(scTick);
+                } else {
+                    resolve();
+                }
+            };
+            previewState.rafId = requestAnimationFrame(scTick);
+        });
+
+        if (!previewState.active || aborted) break;
+
+        // 3. Handle "Wait for Space" Pauses
+        if (scene.whenDone === 'wait' && i < scenes.length - 1) {
+            previewState.isWaitingForSpace = true;
+            if (!isPresent && hintEl) {
+                hintEl.textContent = '⏸ Waiting for Space · Press Space to continue';
+                hintEl.style.display = 'inline-block';
+            }
+
+            const presentBadge = document.getElementById('movie-present-hud-badge');
+            if (presentBadge) {
+                presentBadge.textContent = '⏸ Press Space';
+                presentBadge.style.display = 'inline-flex';
+            }
+
+            await new Promise((res) => {
+                previewState.spaceResumeFn = res;
+                const waitTick = (now) => {
+                    if (!previewState.active || !previewState.isWaitingForSpace || aborted) return;
+                    if (scene.forecastPlay && scene.forecastLoop && stateManager.globalSteps?.length > 0) {
+                        const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
+                        const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
+                        const count = toIdx - fromIdx + 1;
+                        const fps = Math.max(1, Number(scene.forecastFps) || 4);
+                        const rawElapsed = (now - scStartMs) / 1000;
+                        const targetIdx = fromIdx + (Math.floor(rawElapsed * fps) % count);
+                        if (targetIdx !== lastStep) {
+                            lastStep = targetIdx;
+                            setStepIndex(targetIdx);
+                            renderFrame(targetIdx);
+                        }
+                    }
+                    previewState.rafId = requestAnimationFrame(waitTick);
+                };
+                previewState.rafId = requestAnimationFrame(waitTick);
+            });
+
+            if (hintEl) hintEl.style.display = 'none';
+            if (presentBadge) presentBadge.style.display = 'none';
+        }
+    }
+
+    if (previewState.active && !aborted) {
+        if (isPresent) {
+            stopPresentation();
+        } else {
+            stopMoviePlayback(false);
+        }
     }
 }
