@@ -33,7 +33,10 @@ import {
     jumpToPrevScene,
     jumpToNextScene,
     togglePresentLiveDrawing,
-    getCurrentPresentSceneIndex
+    getCurrentPresentSceneIndex,
+    exportMovieToMp4,
+    cancelMovieExport,
+    isExportingMovie
 } from '../core/movieEngine.js';
 import {
     getDrawObjectDisplayName,
@@ -881,6 +884,14 @@ export function initMovieEditor(map) {
             </div>
             <div class="mv-top-right">
                 <button type="button" id="btn-mv-save-scene" class="mv-top-btn">+ Save view as new scene</button>
+                <button type="button" id="btn-mv-export-mp4" class="mv-top-btn" title="Export as 1080p MP4 Video">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>Export MP4</span>
+                </button>
                 <button type="button" id="btn-mv-present" class="mv-present-btn">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     <span>Present</span>
@@ -903,6 +914,69 @@ export function initMovieEditor(map) {
 
     panelEl.querySelector('#btn-mv-save-scene')?.addEventListener('click', () => {
         saveCurrentViewAsNewScene();
+    });
+    // 🌟 Export MP4 Button & Modal
+    let exportModal = document.getElementById('movie-export-modal');
+    if (!exportModal) {
+        exportModal = document.createElement('div');
+        exportModal.id = 'movie-export-modal';
+        exportModal.className = 'movie-export-modal';
+        exportModal.style.display = 'none';
+        exportModal.innerHTML = `
+            <div class="mv-export-card">
+                <div class="mv-export-header">
+                    <span class="mv-export-title">Exporting 1080p MP4 Video</span>
+                    <button id="btn-mv-cancel-export" class="mv-export-cancel-btn" type="button">Cancel</button>
+                </div>
+                <div class="mv-export-progress-track">
+                    <div id="mv-export-progress-bar" class="mv-export-progress-fill" style="width: 0%;"></div>
+                </div>
+                <div class="mv-export-status-row">
+                    <span id="mv-export-status-text" class="mv-export-status">Preparing frames...</span>
+                    <span id="mv-export-pct-text" class="mv-export-pct">0%</span>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(exportModal);
+
+        exportModal.querySelector('#btn-mv-cancel-export')?.addEventListener('click', () => {
+            cancelMovieExport();
+            exportModal.style.display = 'none';
+        });
+    }
+
+    panelEl.querySelector('#btn-mv-export-mp4')?.addEventListener('click', async () => {
+        const scenesList = getScenes();
+        if (scenesList.length === 0 || isExportingMovie()) return;
+
+        const pBar = exportModal.querySelector('#mv-export-progress-bar');
+        const pStatus = exportModal.querySelector('#mv-export-status-text');
+        const pPct = exportModal.querySelector('#mv-export-pct-text');
+
+        if (pBar) pBar.style.width = '0%';
+        if (pStatus) pStatus.textContent = 'Rendering 1080p frames...';
+        if (pPct) pPct.textContent = '0%';
+        exportModal.style.display = 'flex';
+
+        try {
+            await exportMovieToMp4({
+                fps: 30,
+                width: 1920,
+                height: 1080,
+                onProgress: ({ progress, currentFrame, totalFrames, statusText }) => {
+                    const pct = Math.round(progress * 100);
+                    if (pBar) pBar.style.width = `${pct}%`;
+                    if (pPct) pPct.textContent = `${pct}%`;
+                    if (pStatus) pStatus.textContent = statusText || `Rendering frame ${currentFrame} / ${totalFrames}...`;
+                }
+            });
+        } catch (err) {
+            if (err?.message !== 'Export cancelled') {
+                console.error('MP4 Export Error:', err);
+            }
+        } finally {
+            exportModal.style.display = 'none';
+        }
     });
     panelEl.querySelector('#btn-mv-play-all')?.addEventListener('click', () => {
         if (isScenePreviewing()) {
