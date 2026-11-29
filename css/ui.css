@@ -6690,3 +6690,46 @@ body.light-mode .mv-preview-timer {
     border-radius: 4px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
+
+/* ==========================================
+   TRANSITION OVERLAY & FLY-TO ROUTE (PHASE 3)
+   ========================================== */
+.movie-transition-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 31;
+    pointer-events: none;
+    transition: none;
+}
+
+.movie-fly-route-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 22;
+    pointer-events: none;
+}
+
+.mv-fly-midpoint-handle {
+    width: 16px;
+    height: 16px;
+    background: #2563eb;
+    border: 2.5px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    cursor: grab;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.mv-fly-midpoint-handle:hover {
+    transform: scale(1.22);
+    background: #1d4ed8;
+}
+
+.mv-fly-midpoint-handle:active {
+    cursor: grabbing;
+    transform: scale(1.1);
+}
