@@ -1407,3 +1407,52 @@ export function initHighlightOverlay(map) {
     ensureHighlightUI();
     ensureShadowCanvas();
 }
+
+export function getHighlightSnapshot() {
+    return {
+        keys: Array.from(selectedFeaturesMap.keys()),
+        style: getHighlightStyle()
+    };
+}
+
+export async function loadHighlightSnapshot(snap = null) {
+    if (!snap || !Array.isArray(snap.keys) || snap.keys.length === 0) {
+        if (selectedFeaturesMap.size > 0) {
+            clearHighlightOverlay();
+        }
+        if (snap?.style) {
+            setHighlightStyle(snap.style);
+        }
+        return;
+    }
+
+    const currentKeys = Array.from(selectedFeaturesMap.keys());
+    const sameKeys = currentKeys.length === snap.keys.length &&
+        currentKeys.every((k, idx) => k === snap.keys[idx]);
+
+    if (sameKeys && activeOutlineGeoJSON && activeDimMaskGeoJSON) {
+        if (snap.style) setHighlightStyle(snap.style);
+        applyHighlightLayers(mapRef);
+        rebuildShadowShapes();
+        return;
+    }
+
+    const cats = Array.from(new Set(snap.keys.map((k) => k.split(':')[0]).filter(Boolean)));
+    await Promise.all(cats.map((c) => loadRegionCategory(c)));
+
+    selectedFeaturesMap.clear();
+    snap.keys.forEach((k) => {
+        const cat = k.split(':')[0];
+        const feat = regionCache[cat]?.byKey[k];
+        if (feat) selectedFeaturesMap.set(k, feat);
+    });
+
+    if (snap.style) {
+        highlightStyle = { ...highlightStyle, ...snap.style };
+    }
+
+    buildSpotlightGeometry();
+    applyHighlightLayers(mapRef);
+    rebuildShadowShapes();
+    notifyStatusChange();
+}
