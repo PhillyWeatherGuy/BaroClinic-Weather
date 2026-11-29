@@ -111,6 +111,7 @@ let undoStack = [];
 let redoStack = [];
 let activeDraft = null;
 let interaction = null;
+let drawChangeCallback = null;
 
 function getCssZoomFactor() {
     if (canvasEl && typeof canvasEl.currentCSSZoom === 'number' && canvasEl.currentCSSZoom > 0) {
@@ -156,6 +157,9 @@ function pushUndoSnapshot() {
     if (undoStack.length > 60) undoStack.shift();
     redoStack = [];
     syncActionButtons();
+    if (typeof drawChangeCallback === 'function') {
+        try { drawChangeCallback(); } catch (e) {}
+    }
 }
 
 function undoDraw() {
@@ -2750,4 +2754,71 @@ export function initDrawOverlay(map) {
     pushUndoSnapshot();
     attachCanvasEvents();
     window.addEventListener('resize', redrawAll);
+}
+
+export function setDrawChangeCallback(cb) {
+    drawChangeCallback = cb;
+}
+
+export function getDrawCanvasElement() {
+    return canvasEl;
+}
+
+export function getDefaultAnimForDrawObj(obj) {
+    if (!obj) return 'fade';
+    if (obj.type === 'text') return 'type';
+    if (obj.type === 'stamp' || obj.type === 'image') return 'pop';
+    if (obj.type === 'highlighter' || (obj.type === 'shape' && obj.fillStyle === 'hatched')) return 'wipe';
+    if (obj.type === 'front' || obj.type === 'pen' || obj.type === 'line' || obj.type === 'arrow') return 'draw';
+    return 'pop';
+}
+
+export function getDrawObjectDisplayName(obj) {
+    if (!obj) return 'Drawing';
+    if (obj.type === 'text') return `"${String(obj.text || 'Text').slice(0, 24)}"`;
+    if (obj.type === 'stamp') return obj.stampType === 'H' ? 'H (High)' : 'L (Low)';
+    if (obj.type === 'front') {
+        const f = obj.frontType || 'cold';
+        return `${f[0].toUpperCase() + f.slice(1)} front`;
+    }
+    if (obj.type === 'arrow') return obj.points ? 'Curved arrow' : 'Arrow';
+    if (obj.type === 'line') return 'Line';
+    if (obj.type === 'highlighter') return 'Highlight';
+    if (obj.type === 'shape') {
+        const s = obj.shapeType || 'rect';
+        return s[0].toUpperCase() + s.slice(1);
+    }
+    if (obj.type === 'image') return 'Image';
+    if (obj.type === 'pen') return obj.closed ? 'Filled area' : 'Freehand';
+    return 'Drawing';
+}
+
+export function getDrawingsSnapshot() {
+    return objects.map((obj) => {
+        const clone = JSON.parse(JSON.stringify(obj));
+        if (!clone.anim) {
+            clone.anim = {
+                type: getDefaultAnimForDrawObj(clone),
+                timing: 'after',
+                startAt: 0,
+                duration: 1.5
+            };
+        }
+        return clone;
+    });
+}
+
+export function loadDrawingsSnapshot(snapList = []) {
+    closeInlineTextInput(false);
+    hideDrawContextMenu();
+    selectedObjId = null;
+    objects = Array.isArray(snapList) ? JSON.parse(JSON.stringify(snapList)) : [];
+    objects.forEach((o) => {
+        if (o.type === 'image') ensureImageLoaded(o);
+    });
+    undoStack = [JSON.stringify(objects)];
+    redoStack = [];
+    syncActionButtons();
+    redrawAll();
+    if (drawModeActive) renderOptionsStrip();
 }
