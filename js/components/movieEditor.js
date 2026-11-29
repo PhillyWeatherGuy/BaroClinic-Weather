@@ -22,7 +22,11 @@ import {
     formatStepLabel,
     isScenePreviewing,
     startScenePreview,
-    stopMoviePlayback
+    stopMoviePlayback,
+    startFullMoviePlayback,
+    advanceMovieIfWaiting,
+    isWaitingForSpaceToContinue,
+    getDefaultFlyMidpoint
 } from '../core/movieEngine.js';
 import {
     getDrawObjectDisplayName,
@@ -59,6 +63,112 @@ let activeTab = 'scene'; // 'scene' | 'drawings' | 'transition'
 let expandedDrawingIdx = null;
 let dragCardFromIdx = null;
 let dragDrawRowFromIdx = null;
+let flyRouteMarker = null;
+let flyRouteCanvas = null;
+
+function clearFlyRouteVisualization() {
+    if (flyRouteMarker) {
+        flyRouteMarker.remove();
+        flyRouteMarker = null;
+    }
+    if (flyRouteCanvas) {
+        flyRouteCanvas.style.display = 'none';
+        const c = flyRouteCanvas.getContext('2d');
+        c?.clearRect(0, 0, flyRouteCanvas.width, flyRouteCanvas.height);
+    }
+}
+
+function syncFlyRouteVisualization() {
+    const scene = getSelectedScene();
+    const scenesList = getScenes();
+    const sceneIdx = scene ? scenesList.findIndex((s) => s.id === scene.id) : -1;
+
+    if (!isOpen || isScenePreviewing() || activeTab !== 'transition' || sceneIdx <= 0 || scene?.transitionIn?.type !== 'fly') {
+        clearFlyRouteVisualization();
+        return;
+    }
+
+    const prevScene = scenesList[sceneIdx - 1];
+    const c0 = prevScene?.camera?.center;
+    const c1 = scene?.camera?.center;
+    if (!c0 || !c1 || !mapRef) {
+        clearFlyRouteVisualization();
+        return;
+    }
+
+    const mid = scene.transitionIn.midpoint || getDefaultFlyMidpoint(prevScene.camera, scene.camera);
+
+    if (!flyRouteCanvas) {
+        flyRouteCanvas = document.createElement('canvas');
+        flyRouteCanvas.id = 'movie-fly-route-canvas';
+        flyRouteCanvas.className = 'movie-fly-route-canvas';
+        document.body.appendChild(flyRouteCanvas);
+    }
+
+    const drawRouteCurve = () => {
+        if (!flyRouteCanvas || !mapRef) return;
+        const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const w = Math.round(window.innerWidth / z);
+        const h = Math.round(window.innerHeight / z);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        if (flyRouteCanvas.width !== w * dpr || flyRouteCanvas.height !== h * dpr) {
+            flyRouteCanvas.width = w * dpr;
+            flyRouteCanvas.height = h * dpr;
+        }
+
+        const rc = flyRouteCanvas.getContext('2d');
+        rc.setTransform(dpr, 0, 0, dpr, 0, 0);
+        rc.clearRect(0, 0, w, h);
+
+        const p0 = mapRef.project(c0);
+        const p1 = mapRef.project(c1);
+        const pm = mapRef.project(mid);
+
+        // Draw curved route line on map
+        rc.save();
+        rc.strokeStyle = '#2563eb';
+        rc.lineWidth = 2.5;
+        rc.setLineDash([6, 5]);
+        rc.beginPath();
+        rc.moveTo(p0.x, p0.y);
+        rc.quadraticCurveTo(2 * pm.x - 0.5 * (p0.x + p1.x), 2 * pm.y - 0.5 * (p0.y + p1.y), p1.x, p1.y);
+        rc.stroke();
+
+        // Endpoints
+        [p0, p1].forEach((p) => {
+            rc.fillStyle = '#2563eb';
+            rc.beginPath();
+            rc.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+            rc.fill();
+        });
+        rc.restore();
+    };
+
+    flyRouteCanvas.style.display = 'block';
+    drawRouteCurve();
+
+    if (!flyRouteMarker) {
+        const el = document.createElement('div');
+        el.className = 'mv-fly-midpoint-handle';
+        el.title = 'Drag to curve flight route';
+        flyRouteMarker = new maplibregl.Marker({ element: el, draggable: true })
+            .setLngLat(mid)
+            .addTo(mapRef);
+
+        flyRouteMarker.on('drag', () => {
+            const ll = flyRouteMarker.getLngLat();
+            scene.transitionIn.midpoint = [ll.lng, ll.lat];
+            drawRouteCurve();
+        });
+        flyRouteMarker.on('dragend', () => {
+            const ll = flyRouteMarker.getLngLat();
+            updateSceneTransition(scene.id, { midpoint: [ll.lng, ll.lat] });
+        });
+    } else {
+        flyRouteMarker.setLngLat(mid);
+    }
+}
 
 function formatTimer(sec) {
     const s = Math.max(0, Number(sec) || 0);
@@ -90,6 +200,7 @@ export function toggleMovieMode(force = null) {
         renderAll();
     } else {
         stopMoviePlayback();
+        clearFlyRouteVisualization();
         hideCardContextMenu();
     }
 
@@ -709,6 +820,7 @@ function renderAll() {
     renderTimeBar();
     renderSceneCards();
     renderInspector();
+    syncFlyRouteVisualization();
 }
 
 export function initMovieEditor(map) {
@@ -759,6 +871,24 @@ export function initMovieEditor(map) {
 
     panelEl.querySelector('#btn-mv-save-scene')?.addEventListener('click', () => {
         saveCurrentViewAsNewScene();
+    });
+    panelEl.querySelector('#btn-mv-play-all')?.addEventListener('click', () => {
+        if (isScenePreviewing()) {
+            stopMoviePlayback();
+        } else {
+            clearFlyRouteVisualization();
+            startFullMoviePlayback(true);
+        }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.key === ' ') {
+            if (isWaitingForSpaceToContinue()) {
+                e.preventDefault();
+                e.stopPropagation();
+                advanceMovieIfWaiting();
+            }
+        }
     });
     panelEl.querySelector('#btn-mv-preview')?.addEventListener('click', () => {
         if (isScenePreviewing()) {
