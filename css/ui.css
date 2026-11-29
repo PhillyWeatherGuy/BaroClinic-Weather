@@ -6843,3 +6843,42 @@ body.movie-presenting .movie-present-hud {
     background: rgba(255, 255, 255, 0.18);
     margin: 0 2px;
 }
+
+/* Pan & Play Hero Tile + 5-Column Secondary Grid */
+.mv-trans-tile.is-hero {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 8px 11px;
+    text-align: left;
+}
+
+.mv-trans-hero-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.mv-trans-hero-title {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.mv-trans-hero-desc {
+    font-size: 10px;
+    color: #94a3b8;
+    font-weight: 500;
+}
+
+.mv-trans-tile.is-hero.active .mv-trans-hero-desc {
+    color: #93c5fd;
+}
+
+body.light-mode .mv-trans-tile.is-hero.active .mv-trans-hero-desc {
+    color: #3b82f6;
+}
+
+.mv-trans-grid.is-five-col {
+    grid-template-columns: repeat(5, 1fr);
+}
