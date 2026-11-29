@@ -115,6 +115,7 @@ let drawChangeCallback = null;
 let animPlaybackActive = false;
 let animElapsedSec = 0;
 let animPlaybackList = null;
+let animGlobalAlpha = 1;
 
 function getCssZoomFactor() {
     if (canvasEl && typeof canvasEl.currentCSSZoom === 'number' && canvasEl.currentCSSZoom > 0) {
@@ -1335,19 +1336,24 @@ function redrawAll() {
     });
 
     if (animPlaybackActive) {
-        const schedule = computeAnimSchedule(renderSource);
-        // Pass 1: Highlighters behind everything
-        schedule.forEach(({ obj, anim, start, dur }) => {
-            if (obj.type !== 'highlighter') return;
-            const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
-            drawAnimatedObject(obj, anim.type, prog);
-        });
-        // Pass 2: All other drawings/fronts/text on top
-        schedule.forEach(({ obj, anim, start, dur }) => {
-            if (obj.type === 'highlighter') return;
-            const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
-            drawAnimatedObject(obj, anim.type, prog);
-        });
+        if (animGlobalAlpha > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = animGlobalAlpha;
+            const schedule = computeAnimSchedule(renderSource);
+            // Pass 1: Highlighters behind everything
+            schedule.forEach(({ obj, anim, start, dur }) => {
+                if (obj.type !== 'highlighter') return;
+                const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
+                drawAnimatedObject(obj, anim.type, prog);
+            });
+            // Pass 2: All other drawings/fronts/text on top
+            schedule.forEach(({ obj, anim, start, dur }) => {
+                if (obj.type === 'highlighter') return;
+                const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
+                drawAnimatedObject(obj, anim.type, prog);
+            });
+            ctx.restore();
+        }
     } else {
         // Normal 2-pass render
         renderSource.forEach((obj) => {
@@ -2874,7 +2880,7 @@ function drawAnimatedObject(obj, animType, progress) {
     if (animType === 'type' && obj.type === 'text') {
         const full = String(obj.text || '');
         const count = Math.max(0, Math.round(full.length * progress));
-        const cursor = (Math.floor(animElapsedSec * 3) % 2 === 0) ? '|' : '';
+        const cursor = progress < 0.98 ? '|' : '';
         const clone = { ...obj, text: full.slice(0, count) + cursor };
         drawObject(clone);
         return;
@@ -2979,9 +2985,10 @@ export function loadDrawingsSnapshot(snapList = []) {
     if (drawModeActive) renderOptionsStrip();
 }
 
-export function setDrawPlaybackState(active, elapsedSec = 0, listOverride = null) {
+export function setDrawPlaybackState(active, elapsedSec = 0, listOverride = null, globalAlpha = 1) {
     animPlaybackActive = Boolean(active);
     animElapsedSec = Number(elapsedSec) || 0;
     animPlaybackList = listOverride;
+    animGlobalAlpha = Math.max(0, Math.min(1, Number(globalAlpha) ?? 1));
     redrawAll();
 }
