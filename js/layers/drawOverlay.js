@@ -2322,8 +2322,8 @@ function attachCanvasEvents() {
                             dir: hitCorner.dir,
                             obj: sel,
                             origBounds: { ...b },
-                            startX: uPos.x,
-                            startY: uPos.y,
+                            startX: pos.x,
+                            startY: pos.y,
                             didMove: false
                         };
                         return;
