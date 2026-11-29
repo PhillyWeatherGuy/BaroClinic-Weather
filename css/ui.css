@@ -6699,7 +6699,7 @@ body.light-mode .mv-preview-timer {
     inset: 0;
     width: 100%;
     height: 100%;
-    z-index: 31;
+    z-index: 26;
     pointer-events: none;
     transition: none;
 }
