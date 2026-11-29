@@ -41,7 +41,21 @@ let sceneCounter = 0;
 let onChangeCallback = null;
 let thumbCanvas = null;
 let isRestoring = false;
-let previewState = { active: false, rafId: null, sceneId: null, matteEl: null };
+let previewState = {
+    active: false,
+    rafId: null,
+    mode: 'scene', // 'scene' | 'full'
+    sceneId: null,
+    matteEl: null,
+    isWaitingForSpace: false,
+    spaceResumeFn: null
+};
+
+let transCanvas = null;
+let transCtx = null;
+let transSnapshotBmp = null;
+let transSnapshotSceneId = null;
+let flyMidpointMarker = null;
 
 export function setMovieMapRef(map) {
     mapRef = map;
@@ -492,6 +506,80 @@ function ensurePreviewMatte() {
     return el;
 }
 
+function ensureTransitionCanvas() {
+    if (transCanvas) return transCanvas;
+    transCanvas = document.createElement('canvas');
+    transCanvas.id = 'movie-transition-canvas';
+    transCanvas.className = 'movie-transition-canvas';
+    transCanvas.style.display = 'none';
+    document.body.appendChild(transCanvas);
+    transCtx = transCanvas.getContext('2d');
+    return transCanvas;
+}
+
+function captureTransitionSnapshot() {
+    if (!mapRef) return null;
+    try {
+        const cvs = ensureTransitionCanvas();
+        const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+        const w = Math.round(window.innerWidth / z);
+        const h = Math.round(window.innerHeight / z);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        if (cvs.width !== w * dpr || cvs.height !== h * dpr) {
+            cvs.width = w * dpr;
+            cvs.height = h * dpr;
+        }
+
+        transCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        transCtx.clearRect(0, 0, w, h);
+
+        if (typeof mapRef._render === 'function') {
+            try { mapRef._render(); } catch (e) {}
+        }
+        const mapCvs = mapRef.getCanvas();
+        if (mapCvs && mapCvs.width > 0 && mapCvs.height > 0) {
+            transCtx.drawImage(mapCvs, 0, 0, w, h);
+        }
+        const drawCvs = getDrawCanvasElement();
+        if (drawCvs && drawCvs.width > 0 && drawCvs.height > 0) {
+            transCtx.drawImage(drawCvs, 0, 0, w, h);
+        }
+        return cvs;
+    } catch (e) {
+        return null;
+    }
+}
+
+export function hideTransitionCanvas() {
+    if (transCanvas) transCanvas.style.display = 'none';
+}
+
+function renderTransitionVisual(type, progress) {
+    if (!transCanvas || !transCtx || progress >= 1) {
+        hideTransitionCanvas();
+        return;
+    }
+    const t = Math.max(0, Math.min(1, progress));
+    transCanvas.style.display = 'block';
+
+    if (type === 'fade') {
+        transCanvas.style.opacity = String(1 - t);
+        transCanvas.style.transform = 'none';
+        transCanvas.style.clipPath = 'none';
+    } else if (type === 'slide') {
+        transCanvas.style.opacity = '1';
+        transCanvas.style.transform = `translateX(${-t * 100}%)`;
+        transCanvas.style.clipPath = 'none';
+    } else if (type === 'wipe') {
+        transCanvas.style.opacity = '1';
+        transCanvas.style.transform = 'none';
+        transCanvas.style.clipPath = `polygon(${t * 100}% 0, 100% 0, 100% 100%, ${t * 100}% 100%)`;
+    } else {
+        hideTransitionCanvas();
+    }
+}
+
 function layoutPreviewMatte() {
     const matte = ensurePreviewMatte();
     const isDesktop = window.innerWidth >= 1024;
@@ -528,6 +616,38 @@ function layoutPreviewMatte() {
     if (frameEl) frameEl.style.cssText = `left:${fx}px;top:${fy}px;width:${frameW}px;height:${frameH}px;`;
 }
 
+export function getDefaultFlyMidpoint(prevCam, nextCam) {
+    const c0 = prevCam.center || [-96.5, 38.5];
+    const c1 = nextCam.center || [-96.5, 38.5];
+    const midLng = (c0[0] + c1[0]) / 2;
+    const midLat = (c0[1] + c1[1]) / 2 + Math.max(2, Math.abs(c1[0] - c0[0]) * 0.12);
+    return [midLng, midLat];
+}
+
+function applyFlyCamera(prevCam, nextCam, midpoint, pullBack, t) {
+    if (!mapRef) return;
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const c0 = prevCam.center || [-96.5, 38.5];
+    const c1 = nextCam.center || [-96.5, 38.5];
+    const mp = midpoint || getDefaultFlyMidpoint(prevCam, nextCam);
+
+    // Quadratic Bezier arc in Geo space
+    const u = 1 - ease;
+    const lng = u * u * c0[0] + 2 * u * ease * mp[0] + ease * ease * c1[0];
+    const lat = u * u * c0[1] + 2 * u * ease * mp[1] + ease * ease * c1[1];
+
+    // Parabolic Zoom Pull-Back: zooms out at peak (t=0.5) for sweeping regional context
+    const zBase = (1 - ease) * prevCam.zoom + ease * nextCam.zoom;
+    const pb = Math.max(0.5, Number(pullBack) || 2.0);
+    const zPeak = 4 * ease * (1 - ease) * pb;
+    const zoom = Math.max(1.2, zBase - zPeak);
+
+    const bearing = (1 - ease) * (prevCam.bearing || 0) + ease * (nextCam.bearing || 0);
+    const pitch = (1 - ease) * (prevCam.pitch || 0) + ease * (nextCam.pitch || 0);
+
+    mapRef.jumpTo({ center: [lng, lat], zoom, bearing, pitch });
+}
+
 export function applyCameraAtProgress(scene, progress) {
     if (!mapRef || !scene?.camera || scene.cameraMotion === 'still') return;
     const t = Math.max(0, Math.min(1, progress));
@@ -559,12 +679,15 @@ export function stopMoviePlayback(restoreCurrent = true) {
     }
     const wasActive = previewState.active;
     const prevSceneId = previewState.sceneId;
-    previewState.active = false;
-    previewState.sceneId = null;
 
-    if (previewState.matteEl) {
-        previewState.matteEl.style.display = 'none';
-    }
+    previewState.active = false;
+    previewState.mode = 'scene';
+    previewState.sceneId = null;
+    previewState.isWaitingForSpace = false;
+    previewState.spaceResumeFn = null;
+
+    if (previewState.matteEl) previewState.matteEl.style.display = 'none';
+    hideTransitionCanvas();
     setDrawPlaybackState(false, 0, null);
 
     if (wasActive && restoreCurrent && prevSceneId) {
@@ -578,6 +701,21 @@ export function stopMoviePlayback(restoreCurrent = true) {
     notifyChange();
 }
 
+export function isWaitingForSpaceToContinue() {
+    return Boolean(previewState.active && previewState.isWaitingForSpace);
+}
+
+export function advanceMovieIfWaiting() {
+    if (previewState.active && previewState.isWaitingForSpace && typeof previewState.spaceResumeFn === 'function') {
+        previewState.isWaitingForSpace = false;
+        const resume = previewState.spaceResumeFn;
+        previewState.spaceResumeFn = null;
+        resume();
+        return true;
+    }
+    return false;
+}
+
 export async function startScenePreview(scene) {
     if (!scene) return;
     stopMoviePlayback(false);
@@ -586,6 +724,7 @@ export async function startScenePreview(scene) {
     await restoreSceneToMap(scene, scenes[idx + 1] || null);
 
     previewState.active = true;
+    previewState.mode = 'scene';
     previewState.sceneId = scene.id;
 
     const matte = ensurePreviewMatte();
@@ -599,7 +738,6 @@ export async function startScenePreview(scene) {
     const segs = getMovieTimelineSegments();
     const sceneSeg = segs.find((s) => s.kind === 'scene' && s.sceneId === scene.id);
     const sceneStartOnTimeline = sceneSeg ? sceneSeg.start : 0;
-
     const dur = Math.max(0.5, Number(scene.duration) || 6);
     const startMs = performance.now();
     let lastShownStep = -1;
@@ -608,7 +746,6 @@ export async function startScenePreview(scene) {
 
     const tick = (now) => {
         if (!previewState.active) return;
-
         const rawElapsed = (now - startMs) / 1000;
         const clampedElapsed = Math.min(dur, rawElapsed);
         const p = clampedElapsed / dur;
@@ -620,43 +757,22 @@ export async function startScenePreview(scene) {
             const ts = (dur % 60).toFixed(1).padStart(4, '0');
             timerEl.textContent = `${m}:${s} / ${tm}:${ts}`;
         }
-
         if (hintEl) {
             hintEl.style.display = rawElapsed >= dur ? 'inline-block' : 'none';
         }
 
         playheadSec = sceneStartOnTimeline + clampedElapsed;
-        const playheadEl = document.getElementById('mv-playhead');
-        const total = Math.max(1, getMovieTotalDuration());
-        if (playheadEl) {
-            playheadEl.style.left = `${Math.min(100, (playheadSec / total) * 100).toFixed(3)}%`;
-        }
-        const topTimer = document.getElementById('movie-timer-readout');
-        if (topTimer) {
-            const pm = Math.floor(playheadSec / 60);
-            const ps = (playheadSec % 60).toFixed(1).padStart(4, '0');
-            const gm = Math.floor(total / 60);
-            const gs = (total % 60).toFixed(1).padStart(4, '0');
-            topTimer.textContent = `${pm}:${ps} / ${gm}:${gs}`;
-        }
+        updateLivePlayheadUI();
 
-        // 1. Camera Motion
         applyCameraAtProgress(scene, p);
 
-        // 2. Forecast Hours Playback
         if (scene.forecastPlay && stateManager.globalSteps?.length > 0) {
             const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
             const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
             const count = toIdx - fromIdx + 1;
             const fps = Math.max(1, Number(scene.forecastFps) || 4);
-
-            // Keep looping forecast on Wait-for-Space scenes when Loop is enabled
-            const effElapsed = (rawElapsed >= dur && scene.whenDone === 'wait' && scene.forecastLoop)
-                ? rawElapsed
-                : clampedElapsed;
-
-            const rawStepOffset = Math.floor(effElapsed * fps);
-            const stepOffset = scene.forecastLoop ? (rawStepOffset % count) : Math.min(count - 1, rawStepOffset);
+            const effElapsed = (rawElapsed >= dur && scene.whenDone === 'wait' && scene.forecastLoop) ? rawElapsed : clampedElapsed;
+            const stepOffset = scene.forecastLoop ? (Math.floor(effElapsed * fps) % count) : Math.min(count - 1, Math.floor(effElapsed * fps));
             const targetIdx = fromIdx + stepOffset;
 
             if (targetIdx !== lastShownStep) {
@@ -666,11 +782,221 @@ export async function startScenePreview(scene) {
             }
         }
 
-        // 3. Drawing Animations
         setDrawPlaybackState(true, clampedElapsed, scene.drawings || []);
-
         previewState.rafId = requestAnimationFrame(tick);
     };
 
     previewState.rafId = requestAnimationFrame(tick);
+}
+
+function updateLivePlayheadUI() {
+    const playheadEl = document.getElementById('mv-playhead');
+    const total = Math.max(1, getMovieTotalDuration());
+    if (playheadEl) {
+        playheadEl.style.left = `${Math.min(100, (playheadSec / total) * 100).toFixed(3)}%`;
+    }
+    const topTimer = document.getElementById('movie-timer-readout');
+    if (topTimer) {
+        const pm = Math.floor(playheadSec / 60);
+        const ps = (playheadSec % 60).toFixed(1).padStart(4, '0');
+        const gm = Math.floor(total / 60);
+        const gs = (total % 60).toFixed(1).padStart(4, '0');
+        topTimer.textContent = `${pm}:${ps} / ${gm}:${gs}`;
+    }
+}
+
+export async function startFullMoviePlayback(fromZero = true) {
+    if (scenes.length === 0) return;
+    stopMoviePlayback(false);
+
+    previewState.active = true;
+    previewState.mode = 'full';
+
+    const matte = ensurePreviewMatte();
+    layoutPreviewMatte();
+    matte.style.display = 'block';
+
+    const timerEl = matte.querySelector('#mv-preview-timer');
+    const hintEl = matte.querySelector('#mv-preview-hint');
+    if (hintEl) hintEl.style.display = 'none';
+
+    const totalDur = getMovieTotalDuration();
+    if (fromZero) playheadSec = 0;
+
+    notifyChange();
+
+    for (let i = 0; i < scenes.length; i++) {
+        if (!previewState.active) break;
+        const scene = scenes[i];
+        const nextScene = scenes[i + 1] || null;
+
+        // 🌟 1. Transition into this scene (if i > 0 and not cut)
+        if (i > 0 && scene.transitionIn && scene.transitionIn.type !== 'cut' && (scene.transitionIn.duration || 0) > 0) {
+            const tr = scene.transitionIn;
+            const trDur = Math.max(0.2, Number(tr.duration) || 1.6);
+            const prevScene = scenes[i - 1];
+
+            // Snapshot old scene for 2D visual overlay transitions
+            if (['fade', 'slide', 'wipe'].includes(tr.type)) {
+                captureTransitionSnapshot();
+            }
+
+            // Restore new scene data under the transition
+            let dataSwitched = false;
+            if (tr.type !== 'fly') {
+                await restoreSceneToMap(scene, nextScene);
+            }
+
+            const trStartMs = performance.now();
+            await new Promise((resolve) => {
+                const trTick = async (now) => {
+                    if (!previewState.active) { resolve(); return; }
+                    const trElapsed = (now - trStartMs) / 1000;
+                    const p = Math.min(1, trElapsed / trDur);
+
+                    if (timerEl) {
+                        const m = Math.floor(playheadSec / 60);
+                        const s = (playheadSec % 60).toFixed(1).padStart(4, '0');
+                        const tm = Math.floor(totalDur / 60);
+                        const ts = (totalDur % 60).toFixed(1).padStart(4, '0');
+                        timerEl.textContent = `${m}:${s} / ${tm}:${ts}`;
+                    }
+                    updateLivePlayheadUI();
+
+                    if (tr.type === 'fly') {
+                        applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
+                        // 🌟 Switch model/param data at peak altitude (p = 0.5) so transition is seamless!
+                        if (p >= 0.5 && !dataSwitched) {
+                            dataSwitched = true;
+                            restoreSceneToMap(scene, nextScene).catch(() => {});
+                        }
+                    } else if (tr.type === 'zoom') {
+                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                        const c0 = prevScene.camera;
+                        const c1 = scene.camera;
+                        mapRef?.jumpTo({
+                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
+                            bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
+                            pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
+                        });
+                    } else if (tr.type === 'spin') {
+                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                        const c0 = prevScene.camera;
+                        const c1 = scene.camera;
+                        mapRef?.jumpTo({
+                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom
+                        });
+                    } else {
+                        renderTransitionVisual(tr.type, p);
+                    }
+
+                    if (p < 1) {
+                        previewState.rafId = requestAnimationFrame(trTick);
+                    } else {
+                        hideTransitionCanvas();
+                        if (tr.type === 'fly' && !dataSwitched) {
+                            restoreSceneToMap(scene, nextScene).catch(() => {});
+                        }
+                        resolve();
+                    }
+                };
+                previewState.rafId = requestAnimationFrame(trTick);
+            });
+        } else {
+            await restoreSceneToMap(scene, nextScene);
+        }
+
+        if (!previewState.active) break;
+        previewState.sceneId = scene.id;
+        selectMovieItem('scene', scene.id);
+
+        // 🌟 2. Play through Scene Duration
+        const scDur = Math.max(0.5, Number(scene.duration) || 6);
+        const scStartMs = performance.now();
+        let lastStep = -1;
+
+        await new Promise((resolve) => {
+            const scTick = (now) => {
+                if (!previewState.active) { resolve(); return; }
+                const elapsed = (now - scStartMs) / 1000;
+                const p = Math.min(1, elapsed / scDur);
+
+                if (timerEl) {
+                    const m = Math.floor(playheadSec / 60);
+                    const s = (playheadSec % 60).toFixed(1).padStart(4, '0');
+                    const tm = Math.floor(totalDur / 60);
+                    const ts = (totalDur % 60).toFixed(1).padStart(4, '0');
+                    timerEl.textContent = `${m}:${s} / ${tm}:${ts}`;
+                }
+                updateLivePlayheadUI();
+
+                applyCameraAtProgress(scene, p);
+
+                if (scene.forecastPlay && stateManager.globalSteps?.length > 0) {
+                    const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
+                    const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
+                    const count = toIdx - fromIdx + 1;
+                    const fps = Math.max(1, Number(scene.forecastFps) || 4);
+                    const stepOffset = scene.forecastLoop ? (Math.floor(elapsed * fps) % count) : Math.min(count - 1, Math.floor(elapsed * fps));
+                    const targetIdx = fromIdx + stepOffset;
+                    if (targetIdx !== lastStep) {
+                        lastStep = targetIdx;
+                        setStepIndex(targetIdx);
+                        renderFrame(targetIdx);
+                    }
+                }
+
+                setDrawPlaybackState(true, elapsed, scene.drawings || []);
+
+                if (elapsed < scDur) {
+                    previewState.rafId = requestAnimationFrame(scTick);
+                } else {
+                    resolve();
+                }
+            };
+            previewState.rafId = requestAnimationFrame(scTick);
+        });
+
+        if (!previewState.active) break;
+
+        // 🌟 3. Handle "Wait for Space" Pauses!
+        if (scene.whenDone === 'wait' && i < scenes.length - 1) {
+            previewState.isWaitingForSpace = true;
+            if (hintEl) {
+                hintEl.textContent = '⏸ Waiting for Space · Press Space to continue';
+                hintEl.style.display = 'inline-block';
+            }
+
+            await new Promise((res) => {
+                previewState.spaceResumeFn = res;
+                // Keep forecast loop running while waiting if loop is checked
+                const waitTick = (now) => {
+                    if (!previewState.active || !previewState.isWaitingForSpace) return;
+                    if (scene.forecastPlay && scene.forecastLoop && stateManager.globalSteps?.length > 0) {
+                        const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
+                        const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
+                        const count = toIdx - fromIdx + 1;
+                        const fps = Math.max(1, Number(scene.forecastFps) || 4);
+                        const rawElapsed = (now - scStartMs) / 1000;
+                        const targetIdx = fromIdx + (Math.floor(rawElapsed * fps) % count);
+                        if (targetIdx !== lastStep) {
+                            lastStep = targetIdx;
+                            setStepIndex(targetIdx);
+                            renderFrame(targetIdx);
+                        }
+                    }
+                    previewState.rafId = requestAnimationFrame(waitTick);
+                };
+                previewState.rafId = requestAnimationFrame(waitTick);
+            });
+
+            if (hintEl) hintEl.style.display = 'none';
+        }
+    }
+
+    if (previewState.active) {
+        stopMoviePlayback(false);
+    }
 }
