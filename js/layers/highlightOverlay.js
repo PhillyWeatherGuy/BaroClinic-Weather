@@ -1054,6 +1054,14 @@ function drawShadow(force = false) {
     }
 }
 
+export function getHighlightShadowCanvasElement() {
+    return shadowCanvas;
+}
+
+export function redrawHighlightShadow() {
+    drawShadow(true);
+}
+
 export function applyHighlightLayers(map = mapRef) {
     if (!map) return;
     mapRef = map;
@@ -1481,7 +1489,7 @@ export async function precomputeHighlightSnapshot(snap = null) {
 
 export async function loadHighlightSnapshot(snap = null) {
     if (!snap || !Array.isArray(snap.keys) || snap.keys.length === 0) {
-        if (selectedFeaturesMap.size > 0) {
+        if (selectedFeaturesMap.size > 0 || activeOutlineGeoJSON || activeDimMaskGeoJSON) {
             clearHighlightOverlay();
         }
         if (snap?.style) {
