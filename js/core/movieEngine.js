@@ -20,6 +20,11 @@ import {
     updateLegendOverlay
 } from '../layers/legendOverlay.js';
 import {
+    getHighlightSnapshot,
+    loadHighlightSnapshot
+} from '../layers/highlightOverlay.js';
+import { setBasemapLabelsVisibility } from '../layers/cityOverlay.js';
+import {
     syncTimelineWithManifest,
     syncModelRunDropdown,
     setStepIndex,
@@ -209,6 +214,7 @@ export function captureSceneSnapshot(existingScene = null) {
         basemapPreset: stateManager.activeBasemapPreset || 'default',
         basemapOverrides: stateManager.basemapOverrides ? JSON.parse(JSON.stringify(stateManager.basemapOverrides)) : null,
 
+        highlightSnapshot: getHighlightSnapshot(),
         legendSnapshot: getLegendSnapshot(),
         drawings: getDrawingsSnapshot(),
         thumbnail: captureCurrentThumbnail(),
@@ -374,16 +380,25 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             }
         }
 
-        // 2. Basemap Preset & Overrides
+        // 2. Basemap Preset, Overrides & Highlight Cutout
         if (scene.basemapOverrides) {
             stateManager.basemapOverrides = JSON.parse(JSON.stringify(scene.basemapOverrides));
         }
         if (scene.basemapPreset && stateManager.activeBasemapPreset !== scene.basemapPreset) {
             stateManager.activeBasemapPreset = scene.basemapPreset;
-            if (scene.basemapPreset === 'satellite') updateBasemapStyle('./config/map_style_satellite.json', true);
-            else if (scene.basemapPreset === 'street') updateBasemapStyle('./config/map_style_street.json', true);
+            if (scene.basemapPreset === 'satellite') {
+                updateBasemapStyle('./config/map_style_satellite.json', true);
+            } else if (scene.basemapPreset === 'street') {
+                updateBasemapStyle('./config/map_style_street.json', true);
+            } else {
+                const defUrl = scene.theme === 'dark'
+                    ? (scene.paramConfig?.map_style_dark || './config/style_dark.json')
+                    : (scene.paramConfig?.map_style_light || './config/style_default.json');
+                updateBasemapStyle(defUrl, true);
+            }
         }
         try {
+            if (mapRef) setBasemapLabelsVisibility(mapRef, scene.mode === 'radar');
             applyBasemapOverrides();
             syncBasemapColorInputs();
         } catch (e) {}
@@ -467,7 +482,10 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             }
         }
 
-        // 5. Legend & Drawings
+        // 5. Highlight, Legend & Drawings
+        if (scene.highlightSnapshot) {
+            await loadHighlightSnapshot(scene.highlightSnapshot);
+        }
         if (scene.legendSnapshot) {
             loadLegendSnapshot(scene.legendSnapshot);
         }
@@ -846,6 +864,12 @@ export async function startPresentation() {
     document.body.classList.add('movie-presenting');
     stopMoviePlayback(false);
 
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try {
+        mapRef?.resize?.();
+        updateLegendOverlay();
+    } catch (e) {}
+
     previewState.active = true;
     previewState.mode = 'present';
     notifyChange();
@@ -867,6 +891,12 @@ export async function stopPresentation() {
     } catch (e) {}
 
     stopMoviePlayback(true);
+    requestAnimationFrame(() => {
+        try {
+            mapRef?.resize?.();
+            updateLegendOverlay();
+        } catch (e) {}
+    });
 }
 
 export function jumpToPrevScene() {
@@ -970,9 +1000,15 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 setDrawPlaybackState(false, 0, []);
             }
 
+            const prevDrawings = prevScene.drawings || [];
+            const prevDur = Math.max(0.5, Number(prevScene.duration) || 6);
+            let switchPromise = null;
+            let switchReady = false;
+            let fadeCrossStart = 0;
+
             const trStartMs = performance.now();
             await new Promise((resolve) => {
-                const trTick = async (now) => {
+                const trTick = (now) => {
                     if (!previewState.active || aborted) { resolve(); return; }
                     const trElapsed = (now - trStartMs) / 1000;
                     const p = Math.min(1, trElapsed / trDur);
@@ -987,55 +1023,79 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     }
                     updateLivePlayheadUI();
 
-                    if (tr.type === 'panplay') {
-                        const c0 = prevScene.camera;
-                        const c1 = scene.camera;
-                        mapRef?.jumpTo({
-                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
-                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
-                            bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
-                            pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
-                        });
-
-                        if (sameData && stateManager.globalSteps?.length > 0) {
-                            const targetStep = Math.round(prevEndStep + (nextStartStep - prevEndStep) * p);
-                            if (targetStep !== lastTrStep) {
-                                lastTrStep = targetStep;
-                                setStepIndex(targetStep);
-                                renderFrame(targetStep);
-                            }
-                        } else if (p >= 0.5 && !dataSwitched) {
-                            dataSwitched = true;
-                            restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
+                    if (tr.type === 'panplay' || tr.type === 'fly') {
+                        // Smoothly fade out previous scene drawings over the first 40% of the move
+                        if (prevDrawings.length > 0 && !switchPromise) {
+                            setDrawPlaybackState(true, prevDur, prevDrawings, Math.max(0, 1 - p * 2.5));
                         }
-                    } else if (tr.type === 'fly') {
-                        applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
-                        if (p >= 0.5 && !dataSwitched) {
+
+                        if (tr.type === 'panplay') {
+                            const c0 = prevScene.camera;
+                            const c1 = scene.camera;
+                            mapRef?.jumpTo({
+                                center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                                zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
+                                bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
+                                pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
+                            });
+
+                            if (sameData && stateManager.globalSteps?.length > 0) {
+                                const targetStep = Math.round(prevEndStep + (nextStartStep - prevEndStep) * p);
+                                if (targetStep !== lastTrStep) {
+                                    lastTrStep = targetStep;
+                                    setStepIndex(targetStep);
+                                    renderFrame(targetStep);
+                                }
+                            }
+                        } else {
+                            applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
+                        }
+
+                        // Mid-flight data switch: hold old weather snapshot until new model/param is 100% ready, then dissolve
+                        if ((!sameData || tr.type === 'fly') && p >= 0.45 && !dataSwitched) {
                             dataSwitched = true;
-                            restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
+                            captureTransitionSnapshot();
+                            renderTransitionVisual('fade', 0);
+                            setDrawPlaybackState(false, 0, []);
+                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true }).then(() => {
+                                switchReady = true;
+                                fadeCrossStart = performance.now();
+                            }).catch(() => {
+                                switchReady = true;
+                                fadeCrossStart = performance.now();
+                            });
+                        }
+
+                        if (switchReady && fadeCrossStart > 0) {
+                            const cf = Math.min(1, (now - fadeCrossStart) / 320);
+                            renderTransitionVisual('fade', cf);
                         }
                     } else {
                         renderTransitionVisual(tr.type, p);
                     }
 
-                    if (p < 1) {
+                    const waitSwitchDone = switchPromise ? switchReady : true;
+                    const crossDone = (!switchReady || fadeCrossStart === 0) ? true : ((now - fadeCrossStart) >= 320);
+
+                    if (p < 1 || !waitSwitchDone || !crossDone) {
                         previewState.rafId = requestAnimationFrame(trTick);
                     } else {
                         hideTransitionCanvas();
-                        if ((tr.type === 'fly' || (tr.type === 'panplay' && !sameData)) && !dataSwitched) {
-                            await restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
-                        }
-                        if (tr.type === 'panplay' && sameData) {
-                            await restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
-                        }
                         resolve();
                     }
                 };
                 previewState.rafId = requestAnimationFrame(trTick);
             });
+
+            if (tr.type === 'panplay' && sameData) {
+                await restoreSceneToMap(scene, nextScene, { skipCamera: true });
+            }
         } else {
             await restoreSceneToMap(scene, nextScene);
         }
+
+        // Wait one painted frame so Scene weather + contours are 100% visible before animations start
+        await new Promise((r) => requestAnimationFrame(r));
 
         if (!previewState.active || aborted) break;
         previewState.sceneId = scene.id;
