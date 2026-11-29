@@ -6747,24 +6747,27 @@ body.movie-presenting #legend-editor-panel,
 body.movie-presenting .highlight-picking-bar,
 body.movie-presenting .legend-edit-pencil-btn,
 body.movie-presenting #radar-tools-container,
-body.movie-presenting .sub-nav-bar {
+body.movie-presenting .sub-nav-bar,
+body.movie-presenting .maplibregl-ctrl-bottom-right,
+body.movie-presenting .maplibregl-ctrl-attrib {
     display: none !important;
 }
 
 body.movie-presenting #map,
 body.movie-presenting #globe-container {
     position: fixed !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
     border: none !important;
     box-shadow: none !important;
 }
 
 body.movie-presenting .legend-dock-wrap {
     left: 0 !important;
-    top: 14px !important;
+    right: 0 !important;
+    top: 0 !important;
+    width: auto !important;
     padding: 6px 18px !important;
 }
 
