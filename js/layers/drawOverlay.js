@@ -112,6 +112,9 @@ let redoStack = [];
 let activeDraft = null;
 let interaction = null;
 let drawChangeCallback = null;
+let animPlaybackActive = false;
+let animElapsedSec = 0;
+let animPlaybackList = null;
 
 function getCssZoomFactor() {
     if (canvasEl && typeof canvasEl.currentCSSZoom === 'number' && canvasEl.currentCSSZoom > 0) {
@@ -1323,23 +1326,40 @@ function redrawAll() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
+    const renderSource = animPlaybackActive && Array.isArray(animPlaybackList) ? animPlaybackList : objects;
+
     // Re-project every geo-anchored object to the current map viewport/zoom!
     const activeDragId = (interaction?.kind === 'move' || interaction?.kind === 'resize') ? interaction.obj?.id : null;
-    objects.forEach((obj) => {
+    renderSource.forEach((obj) => {
         if (obj.id !== activeDragId) projectObjectFromGeo(obj);
     });
 
-    // 🌟 2-Pass Render: Highlighters ALWAYS draw behind everything else!
-    objects.forEach((obj) => {
-        if (obj.type === 'highlighter') drawObject(obj);
-    });
-    if (activeDraft?.type === 'highlighter') drawObject(activeDraft);
+    if (animPlaybackActive) {
+        const schedule = computeAnimSchedule(renderSource);
+        // Pass 1: Highlighters behind everything
+        schedule.forEach(({ obj, anim, start, dur }) => {
+            if (obj.type !== 'highlighter') return;
+            const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
+            drawAnimatedObject(obj, anim.type, prog);
+        });
+        // Pass 2: All other drawings/fronts/text on top
+        schedule.forEach(({ obj, anim, start, dur }) => {
+            if (obj.type === 'highlighter') return;
+            const prog = anim.type === 'none' ? 1 : Math.max(0, Math.min(1, (animElapsedSec - start) / dur));
+            drawAnimatedObject(obj, anim.type, prog);
+        });
+    } else {
+        // Normal 2-pass render
+        renderSource.forEach((obj) => {
+            if (obj.type === 'highlighter') drawObject(obj);
+        });
+        if (activeDraft?.type === 'highlighter') drawObject(activeDraft);
 
-    objects.forEach((obj) => {
-        if (obj.type !== 'highlighter') drawObject(obj);
-    });
-    if (activeDraft && activeDraft.type !== 'highlighter') drawObject(activeDraft);
-
+        renderSource.forEach((obj) => {
+            if (obj.type !== 'highlighter') drawObject(obj);
+        });
+        if (activeDraft && activeDraft.type !== 'highlighter') drawObject(activeDraft);
+    }
     if (drawModeActive && selectedObjId) {
         const sel = objects.find((o) => o.id === selectedObjId);
         if (sel) drawSelectionBox(sel);
@@ -2756,6 +2776,142 @@ export function initDrawOverlay(map) {
     window.addEventListener('resize', redrawAll);
 }
 
+function computeAnimSchedule(list) {
+    let prevStart = 0;
+    let prevEnd = 0;
+    return (list || []).map((obj) => {
+        const anim = obj.anim || { type: getDefaultAnimForDrawObj(obj), timing: 'after', startAt: 0, duration: 1.5 };
+        const dur = Math.max(0.05, Number(anim.duration) || 1.5);
+        let start = 0;
+        if (anim.timing === 'with') start = prevStart;
+        else if (anim.timing === 'at') start = Math.max(0, Number(anim.startAt) || 0);
+        else start = prevEnd;
+        const end = anim.type === 'none' ? start : start + dur;
+        prevStart = start;
+        prevEnd = end;
+        return { obj, anim, start, end, dur };
+    });
+}
+
+function slicePolylineAtProgress(pts, progress) {
+    if (!pts || pts.length < 2) return pts || [];
+    if (progress >= 1) return pts;
+    if (progress <= 0) return [];
+
+    let totalLen = 0;
+    const segLens = [];
+    for (let i = 1; i < pts.length; i++) {
+        const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        segLens.push(d);
+        totalLen += d;
+    }
+    if (totalLen < 0.5) return pts;
+
+    const targetLen = totalLen * progress;
+    const out = [{ x: pts[0].x, y: pts[0].y }];
+    let acc = 0;
+    for (let i = 0; i < segLens.length; i++) {
+        const d = segLens[i];
+        if (acc + d >= targetLen) {
+            const t = d > 0 ? (targetLen - acc) / d : 0;
+            out.push({
+                x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+                y: pts[i].y + (pts[i + 1].y - pts[i].y) * t
+            });
+            break;
+        }
+        out.push({ x: pts[i + 1].x, y: pts[i + 1].y });
+        acc += d;
+    }
+    return out;
+}
+
+function drawAnimatedObject(obj, animType, progress) {
+    if (progress <= 0) return;
+    if (progress >= 1 || animType === 'none') {
+        drawObject(obj);
+        return;
+    }
+
+    const easeOut = 1 - Math.pow(1 - progress, 3);
+
+    if (animType === 'fade') {
+        const clone = { ...obj, opacity: (obj.opacity ?? (obj.type === 'highlighter' ? 0.45 : 1)) * easeOut };
+        drawObject(clone);
+        return;
+    }
+
+    if (animType === 'pop') {
+        const b = getObjectBounds(obj);
+        if (!b) return;
+        const s = progress < 0.7
+            ? (progress / 0.7) * 1.16
+            : 1.16 - ((progress - 0.7) / 0.3) * 0.16;
+        const cx = b.x + b.w / 2;
+        const cy = b.y + b.h / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(s, s);
+        ctx.translate(-cx, -cy);
+        const clone = { ...obj, opacity: (obj.opacity ?? 1) * Math.min(1, progress * 3) };
+        drawObject(clone);
+        ctx.restore();
+        return;
+    }
+
+    if (animType === 'wipe') {
+        const b = getObjectBounds(obj);
+        if (!b) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(b.x - 18, b.y - 18, (b.w + 36) * easeOut, b.h + 36);
+        ctx.clip();
+        drawObject(obj);
+        ctx.restore();
+        return;
+    }
+
+    if (animType === 'type' && obj.type === 'text') {
+        const full = String(obj.text || '');
+        const count = Math.max(0, Math.round(full.length * progress));
+        const cursor = (Math.floor(animElapsedSec * 3) % 2 === 0) ? '|' : '';
+        const clone = { ...obj, text: full.slice(0, count) + cursor };
+        drawObject(clone);
+        return;
+    }
+
+    if (animType === 'draw') {
+        if (obj.points && obj.points.length >= 2) {
+            const sliced = slicePolylineAtProgress(obj.points, easeOut);
+            if (sliced.length >= 2) {
+                drawObject({ ...obj, points: sliced });
+            }
+            return;
+        }
+        if (obj.type === 'line' || obj.type === 'arrow') {
+            drawObject({
+                ...obj,
+                x2: obj.x1 + (obj.x2 - obj.x1) * easeOut,
+                y2: obj.y1 + (obj.y2 - obj.y1) * easeOut
+            });
+            return;
+        }
+        // Fallback for shapes/stamps/text: crisp wipe reveal
+        const b = getObjectBounds(obj);
+        if (b) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(b.x - 12, b.y - 12, (b.w + 24) * easeOut, b.h + 24);
+            ctx.clip();
+            drawObject(obj);
+            ctx.restore();
+        }
+        return;
+    }
+
+    drawObject(obj);
+}
+
 export function setDrawChangeCallback(cb) {
     drawChangeCallback = cb;
 }
@@ -2821,4 +2977,11 @@ export function loadDrawingsSnapshot(snapList = []) {
     syncActionButtons();
     redrawAll();
     if (drawModeActive) renderOptionsStrip();
+}
+
+export function setDrawPlaybackState(active, elapsedSec = 0, listOverride = null) {
+    animPlaybackActive = Boolean(active);
+    animElapsedSec = Number(elapsedSec) || 0;
+    animPlaybackList = listOverride;
+    redrawAll();
 }
