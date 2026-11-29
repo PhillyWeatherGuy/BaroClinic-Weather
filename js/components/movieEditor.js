@@ -43,14 +43,18 @@ import {
 } from '../layers/drawOverlay.js';
 
 const TRANSITION_OPTIONS = [
-    { id: 'cut', label: 'Cut', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>` },
-    { id: 'fade', label: 'Fade', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="21"/></svg>` },
-    { id: 'fly', label: 'Fly to', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17c3-7 9-10 16-10"/><polyline points="15 3 20 7 15 11"/></svg>` },
-    { id: 'zoom', label: 'Zoom', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>` },
-    { id: 'slide', label: 'Slide', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="7" height="14" rx="1"/><line x1="13" y1="12" x2="21" y2="12"/><polyline points="18 9 21 12 18 15"/></svg>` },
-    { id: 'wipe', label: 'Wipe', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="12" y1="4" x2="12" y2="20"/></svg>` },
-    { id: 'hours', label: 'Play hours', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>` },
-    { id: 'spin', label: 'Globe spin', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 4 9 14 14 0 0 1-4 9 14 14 0 0 1-4-9 14 14 0 0 1 4-9z"/></svg>` }
+    {
+        id: 'panplay',
+        label: 'Pan & Play',
+        desc: 'Glide camera & play hours',
+        hero: true,
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>`
+    },
+    { id: 'cut', label: 'Cut', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>` },
+    { id: 'fade', label: 'Fade', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="21"/></svg>` },
+    { id: 'fly', label: 'Fly to', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17c3-7 9-10 16-10"/><polyline points="15 3 20 7 15 11"/></svg>` },
+    { id: 'slide', label: 'Slide', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="7" height="14" rx="1"/><line x1="13" y1="12" x2="21" y2="12"/><polyline points="18 9 21 12 18 15"/></svg>` },
+    { id: 'wipe', label: 'Wipe', icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="12" y1="4" x2="12" y2="20"/></svg>` }
 ];
 
 const ANIM_OPTIONS = [
@@ -763,11 +767,21 @@ function renderInspector() {
             return;
         }
 
-        const tr = scene.transitionIn || { type: 'fly', duration: 2.0, pullBack: 2.0 };
+        const tr = scene.transitionIn || { type: 'panplay', duration: 2.0, pullBack: 2.0 };
+        const heroOpt = TRANSITION_OPTIONS[0];
+        const otherOpts = TRANSITION_OPTIONS.slice(1);
         bodyHost.innerHTML = `
             <div class="mv-trans-header">Transition from scene ${sceneIdx} into this scene</div>
-            <div class="mv-trans-grid">
-                ${TRANSITION_OPTIONS.map((opt) => `
+            <button type="button" class="mv-trans-tile is-hero ${tr.type === heroOpt.id ? 'active' : ''}" data-tr-type="${heroOpt.id}">
+                ${heroOpt.icon}
+                <div class="mv-trans-hero-text">
+                    <span class="mv-trans-hero-title">${heroOpt.label}</span>
+                    <span class="mv-trans-hero-desc">${heroOpt.desc}</span>
+                </div>
+            </button>
+
+            <div class="mv-trans-grid is-five-col">
+                ${otherOpts.map((opt) => `
                     <button type="button" class="mv-trans-tile ${tr.type === opt.id ? 'active' : ''}" data-tr-type="${opt.id}">
                         ${opt.icon}
                         <span>${opt.label}</span>
@@ -778,8 +792,8 @@ function renderInspector() {
             ${tr.type !== 'cut' ? `
                 <div class="mv-form-row" style="margin-top: 8px;">
                     <span class="mv-form-label">Duration</span>
-                    <input id="mv-tr-dur" class="basemap-range-slider" type="range" min="0.2" max="6" step="0.2" value="${tr.duration ?? 1.6}" />
-                    <span id="mv-tr-dur-val" class="mv-val-readout">${(tr.duration ?? 1.6).toFixed(1)}s</span>
+                    <input id="mv-tr-dur" class="basemap-range-slider" type="range" min="0.4" max="8" step="0.2" value="${tr.duration ?? 2.0}" />
+                    <span id="mv-tr-dur-val" class="mv-val-readout">${(tr.duration ?? 2.0).toFixed(1)}s</span>
                 </div>
             ` : ''}
 
