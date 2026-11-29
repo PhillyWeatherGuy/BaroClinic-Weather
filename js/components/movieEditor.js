@@ -1,0 +1,775 @@
+// js/components/movieEditor.js
+import { stateManager } from '../core/stateManager.js';
+import {
+    setMovieMapRef,
+    setMovieChangeCallback,
+    getScenes,
+    getSelectedMovieItem,
+    getSelectedScene,
+    getPlayheadSec,
+    setPlayheadSec,
+    selectMovieItem,
+    saveCurrentViewAsNewScene,
+    updateSceneFromCurrentMap,
+    duplicateScene,
+    deleteScene,
+    reorderScenes,
+    updateSceneProp,
+    updateSceneTransition,
+    getMovieTimelineSegments,
+    getMovieTotalDuration,
+    restoreSceneToMap,
+    formatStepLabel
+} from '../core/movieEngine.js';
+import {
+    getDrawObjectDisplayName,
+    getDefaultAnimForDrawObj,
+    setDrawChangeCallback,
+    getDrawingsSnapshot
+} from '../layers/drawOverlay.js';
+
+const TRANSITION_OPTIONS = [
+    { id: 'cut', label: 'Cut', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>` },
+    { id: 'fade', label: 'Fade', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="21"/></svg>` },
+    { id: 'fly', label: 'Fly to', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17c3-7 9-10 16-10"/><polyline points="15 3 20 7 15 11"/></svg>` },
+    { id: 'zoom', label: 'Zoom', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>` },
+    { id: 'slide', label: 'Slide', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="7" height="14" rx="1"/><line x1="13" y1="12" x2="21" y2="12"/><polyline points="18 9 21 12 18 15"/></svg>` },
+    { id: 'wipe', label: 'Wipe', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="12" y1="4" x2="12" y2="20"/></svg>` },
+    { id: 'hours', label: 'Play hours', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>` },
+    { id: 'spin', label: 'Globe spin', icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 4 9 14 14 0 0 1-4 9 14 14 0 0 1-4-9 14 14 0 0 1 4-9z"/></svg>` }
+];
+
+const ANIM_OPTIONS = [
+    { id: 'draw', label: 'Draw on' },
+    { id: 'type', label: 'Type on' },
+    { id: 'pop', label: 'Pop' },
+    { id: 'fade', label: 'Fade in' },
+    { id: 'wipe', label: 'Wipe' },
+    { id: 'none', label: 'None' }
+];
+
+let mapRef = null;
+let panelEl = null;
+let cardCtxMenu = null;
+let isOpen = false;
+let activeTab = 'scene'; // 'scene' | 'drawings' | 'transition'
+let expandedDrawingIdx = null;
+let dragCardFromIdx = null;
+let dragDrawRowFromIdx = null;
+
+function formatTimer(sec) {
+    const s = Math.max(0, Number(sec) || 0);
+    const mins = Math.floor(s / 60);
+    const rem = (s % 60).toFixed(1).padStart(4, '0');
+    return `${mins}:${rem}`;
+}
+
+export function isMovieModeOpen() {
+    return isOpen;
+}
+
+export function toggleMovieMode(force = null) {
+    const next = force !== null ? Boolean(force) : !isOpen;
+    if (next === isOpen) return;
+    isOpen = next;
+
+    document.body.classList.toggle('movie-mode-open', isOpen);
+    const railBtn = document.getElementById('btn-movie-mode');
+    if (railBtn) {
+        railBtn.classList.toggle('active', isOpen);
+        railBtn.setAttribute('aria-expanded', String(isOpen));
+    }
+    if (panelEl) {
+        panelEl.style.display = isOpen ? 'flex' : 'none';
+    }
+
+    if (isOpen) {
+        renderAll();
+    } else {
+        hideCardContextMenu();
+    }
+
+    requestAnimationFrame(() => {
+        if (mapRef && typeof mapRef.resize === 'function') mapRef.resize();
+    });
+}
+
+function hideCardContextMenu() {
+    if (cardCtxMenu) cardCtxMenu.style.display = 'none';
+}
+
+function showCardContextMenu(clientX, clientY, sceneId) {
+    if (!cardCtxMenu) {
+        cardCtxMenu = document.createElement('div');
+        cardCtxMenu.id = 'movie-card-ctx-menu';
+        cardCtxMenu.className = 'legend-context-menu';
+        document.body.appendChild(cardCtxMenu);
+        cardCtxMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+
+    cardCtxMenu.innerHTML = `
+        <button type="button" class="legend-ctx-item" data-act="update">Update from current map</button>
+        <button type="button" class="legend-ctx-item" data-act="duplicate">Duplicate scene</button>
+        <button type="button" class="legend-ctx-item is-danger-item" data-act="delete">Delete scene</button>
+    `;
+
+    cardCtxMenu.querySelector('[data-act="update"]')?.addEventListener('click', () => {
+        hideCardContextMenu();
+        updateSceneFromCurrentMap(sceneId);
+    });
+    cardCtxMenu.querySelector('[data-act="duplicate"]')?.addEventListener('click', () => {
+        hideCardContextMenu();
+        duplicateScene(sceneId);
+    });
+    cardCtxMenu.querySelector('[data-act="delete"]')?.addEventListener('click', () => {
+        hideCardContextMenu();
+        deleteScene(sceneId);
+    });
+
+    cardCtxMenu.style.display = 'flex';
+    const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const x = Math.max(8, Math.min((window.innerWidth / z) - 190, clientX / z));
+    const y = Math.max(8, Math.min((window.innerHeight / z) - 130, clientY / z));
+    cardCtxMenu.style.left = `${Math.round(x)}px`;
+    cardCtxMenu.style.top = `${Math.round(y)}px`;
+}
+
+/* =========================================================================
+   RENDERING: TOP BAR, TIME BAR, SCENE CARDS, & 3-TAB INSPECTOR
+   ========================================================================= */
+
+function renderTopRow() {
+    const timerEl = panelEl?.querySelector('#movie-timer-readout');
+    if (timerEl) {
+        timerEl.textContent = `${formatTimer(getPlayheadSec())} / ${formatTimer(getMovieTotalDuration())}`;
+    }
+}
+
+function renderTimeBar() {
+    const host = panelEl?.querySelector('#movie-timebar-host');
+    if (!host) return;
+
+    const segs = getMovieTimelineSegments();
+    const total = Math.max(1, getMovieTotalDuration());
+    const sel = getSelectedMovieItem();
+    const scenesList = getScenes();
+
+    // Build ruler ticks
+    const stepSec = total <= 15 ? 5 : (total <= 45 ? 5 : 10);
+    let ticksHtml = '';
+    for (let t = 0; t <= Math.floor(total); t += stepSec) {
+        const pct = (t / total) * 100;
+        const m = Math.floor(t / 60);
+        const s = String(t % 60).padStart(2, '0');
+        ticksHtml += `<span class="mv-ruler-tick" style="left: ${pct.toFixed(2)}%;">${m}:${s}</span>`;
+    }
+
+    const blocksHtml = segs.map((seg) => {
+        const wPct = (seg.duration / total) * 100;
+        const isSel = sel.kind === seg.kind && sel.sceneId === seg.sceneId;
+
+        if (seg.kind === 'transition') {
+            const tInfo = TRANSITION_OPTIONS.find((o) => o.id === seg.transition.type);
+            return `
+                <div
+                    class="mv-tb-trans ${isSel ? 'is-selected' : ''}"
+                    style="width: ${wPct.toFixed(3)}%;"
+                    data-tb-kind="transition"
+                    data-tb-id="${seg.sceneId}"
+                    title="${tInfo?.label || 'Transition'} (${seg.duration.toFixed(1)}s)"
+                ></div>
+            `;
+        }
+
+        const label = wPct > 12 ? `${seg.sceneIndex + 1} · ${seg.scene.name}` : `${seg.sceneIndex + 1}`;
+        const hasWait = seg.scene.whenDone === 'wait';
+
+        return `
+            <div
+                class="mv-tb-scene ${isSel ? 'is-selected' : ''}"
+                style="width: ${wPct.toFixed(3)}%;"
+                data-tb-kind="scene"
+                data-tb-id="${seg.sceneId}"
+                title="${seg.scene.name} (${seg.duration.toFixed(1)}s)"
+            >
+                <span class="mv-tb-scene-label">${label}</span>
+                ${hasWait ? `<span class="mv-tb-wait-badge" title="Waits for Space">⏸</span>` : ''}
+                <span class="mv-tb-resize-edge" data-resize-scene="${seg.sceneId}" title="Drag to adjust length"></span>
+            </div>
+        `;
+    }).join('');
+
+    const headPct = scenesList.length > 0 ? Math.max(0, Math.min(100, (getPlayheadSec() / total) * 100)) : 0;
+
+    host.innerHTML = `
+        <div class="mv-ruler">${ticksHtml}</div>
+        <div id="mv-tb-track" class="mv-tb-track">
+            ${scenesList.length === 0
+                ? `<div class="mv-tb-empty">Click <b>Save view as new scene</b> to start building your movie</div>`
+                : blocksHtml
+            }
+            ${scenesList.length > 0 ? `
+                <div id="mv-playhead" class="mv-playhead" style="left: ${headPct.toFixed(3)}%;">
+                    <span class="mv-playhead-cap"></span>
+                </div>
+            ` : ''}
+        </div>
+    `;
+
+    // Click block -> select scene/transition & restore scene
+    host.querySelectorAll('[data-tb-id]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+            if (e.target.closest('.mv-tb-resize-edge')) return;
+            const kind = el.dataset.tbKind;
+            const id = el.dataset.tbId;
+            selectMovieItem(kind, id);
+            activeTab = kind === 'transition' ? 'transition' : 'scene';
+            if (kind === 'scene') {
+                const idx = scenesList.findIndex((s) => s.id === id);
+                if (idx !== -1) restoreSceneToMap(scenesList[idx], scenesList[idx + 1] || null);
+            }
+            renderAll();
+        });
+    });
+
+    // Edge drag resize scene duration
+    host.querySelectorAll('.mv-tb-resize-edge').forEach((edge) => {
+        edge.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            const sceneId = edge.dataset.resizeScene;
+            const scene = scenesList.find((s) => s.id === sceneId);
+            const track = host.querySelector('#mv-tb-track');
+            if (!scene || !track) return;
+
+            const startX = e.clientX;
+            const origDur = scene.duration;
+            const trackRect = track.getBoundingClientRect();
+            const pxPerSec = Math.max(10, trackRect.width / total);
+
+            const onMove = (me) => {
+                const dx = me.clientX - startX;
+                const nextDur = Math.max(1, Math.min(60, Math.round((origDur + dx / pxPerSec) * 2) / 2));
+                scene.duration = nextDur;
+                renderTopRow();
+                renderTimeBar();
+                renderSceneCards();
+                if (activeTab === 'scene') renderInspector();
+            };
+            const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+        });
+    });
+
+    // Playhead scrub drag
+    const trackEl = host.querySelector('#mv-tb-track');
+    const playheadEl = host.querySelector('#mv-playhead');
+    if (trackEl && playheadEl && scenesList.length > 0) {
+        const scrubFromEvent = (ev) => {
+            const r = trackEl.getBoundingClientRect();
+            const pct = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+            setPlayheadSec(pct * total);
+        };
+
+        playheadEl.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            const onMove = (me) => scrubFromEvent(me);
+            const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+        });
+    }
+}
+
+function renderSceneCards() {
+    const strip = panelEl?.querySelector('#movie-cards-strip');
+    if (!strip) return;
+
+    const scenesList = getScenes();
+    const sel = getSelectedMovieItem();
+    let html = '';
+
+    scenesList.forEach((scene, idx) => {
+        if (idx > 0) {
+            const tr = scene.transitionIn || { type: 'cut', duration: 0 };
+            const tInfo = TRANSITION_OPTIONS.find((o) => o.id === tr.type);
+            const trSelected = sel.kind === 'transition' && sel.sceneId === scene.id;
+            const trText = tr.type === 'cut' ? 'Cut' : `${tInfo?.label || tr.type} · ${(tr.duration || 0).toFixed(1)}s`;
+            html += `
+                <button
+                    type="button"
+                    class="mv-card-trans-pill ${trSelected ? 'is-selected' : ''}"
+                    data-card-trans-id="${scene.id}"
+                    title="Edit transition into scene ${idx + 1}"
+                >
+                    <span class="mv-card-trans-icon">${tInfo?.icon || ''}</span>
+                    <span>${trText}</span>
+                </button>
+            `;
+        }
+
+        const isCardSel = sel.kind === 'scene' && sel.sceneId === scene.id;
+        const rangeStr = scene.forecastPlay
+            ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
+            : scene.stepLabel;
+        const drawCount = (scene.drawings || []).length;
+
+        html += `
+            <div
+                class="mv-scene-card ${isCardSel ? 'is-selected' : ''}"
+                draggable="true"
+                data-scene-id="${scene.id}"
+                data-scene-idx="${idx}"
+            >
+                <div class="mv-card-thumb">
+                    ${scene.thumbnail ? `<img src="${scene.thumbnail}" alt="${scene.name}" draggable="false" />` : ''}
+                    <span class="mv-card-num">${idx + 1}</span>
+                    ${scene.whenDone === 'wait' ? `<span class="mv-card-space-tag">⏸ Space</span>` : ''}
+                </div>
+                <div class="mv-card-meta">
+                    <div class="mv-card-title">${scene.name}</div>
+                    <div class="mv-card-sub">${scene.duration}s · ${rangeStr} · ${drawCount} drawn</div>
+                </div>
+            </div>
+        `;
+    });
+
+    html += `
+        <button type="button" id="btn-mv-add-card" class="mv-add-scene-card">
+            <span class="mv-add-plus">+</span>
+            <span>Add scene</span>
+        </button>
+    `;
+
+    strip.innerHTML = html;
+
+    strip.querySelector('#btn-mv-add-card')?.addEventListener('click', () => {
+        saveCurrentViewAsNewScene();
+    });
+
+    strip.querySelectorAll('[data-card-trans-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            selectMovieItem('transition', btn.dataset.cardTransId);
+            activeTab = 'transition';
+            renderAll();
+        });
+    });
+
+    strip.querySelectorAll('.mv-scene-card').forEach((card) => {
+        const sceneId = card.dataset.sceneId;
+        const idx = parseInt(card.dataset.sceneIdx, 10);
+
+        card.addEventListener('click', () => {
+            selectMovieItem('scene', sceneId);
+            if (activeTab === 'transition') activeTab = 'scene';
+            restoreSceneToMap(scenesList[idx], scenesList[idx + 1] || null);
+            renderAll();
+        });
+
+        card.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            showCardContextMenu(e.clientX, e.clientY, sceneId);
+        });
+
+        card.addEventListener('dragstart', () => {
+            dragCardFromIdx = idx;
+            card.classList.add('is-dragging');
+        });
+        card.addEventListener('dragend', () => {
+            dragCardFromIdx = null;
+            card.classList.remove('is-dragging');
+        });
+        card.addEventListener('dragover', (e) => e.preventDefault());
+        card.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (dragCardFromIdx !== null && dragCardFromIdx !== idx) {
+                reorderScenes(dragCardFromIdx, idx);
+            }
+            dragCardFromIdx = null;
+        });
+    });
+}
+
+function renderInspector() {
+    const tabsHost = panelEl?.querySelector('#mv-inspector-tabs');
+    const bodyHost = panelEl?.querySelector('#mv-inspector-body');
+    if (!tabsHost || !bodyHost) return;
+
+    const scene = getSelectedScene();
+    const scenesList = getScenes();
+    const sceneIdx = scene ? scenesList.findIndex((s) => s.id === scene.id) : -1;
+    const drawCount = scene ? (scene.drawings || []).length : 0;
+
+    tabsHost.innerHTML = `
+        <button type="button" class="mv-tab-btn ${activeTab === 'scene' ? 'active' : ''}" data-mv-tab="scene">Scene</button>
+        <button type="button" class="mv-tab-btn ${activeTab === 'drawings' ? 'active' : ''}" data-mv-tab="drawings">Drawings · ${drawCount}</button>
+        <button type="button" class="mv-tab-btn ${activeTab === 'transition' ? 'active' : ''}" data-mv-tab="transition">Transition in</button>
+    `;
+
+    tabsHost.querySelectorAll('[data-mv-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeTab = btn.dataset.mvTab;
+            renderInspector();
+        });
+    });
+
+    if (!scene) {
+        bodyHost.innerHTML = `<div class="mv-empty-inspector">Save a scene to configure its forecast playback, drawing animations, and transitions.</div>`;
+        return;
+    }
+
+    if (activeTab === 'scene') {
+        const steps = scene.availableSteps || stateManager.globalSteps.map((s, i) => ({ index: i, label: formatStepLabel(s.step) }));
+
+        bodyHost.innerHTML = `
+            <div class="mv-form-row">
+                <span class="mv-form-label">Name</span>
+                <input id="mv-scene-name" class="mv-text-input" type="text" value="${scene.name.replace(/"/g, '&quot;')}" />
+            </div>
+
+            <div class="mv-form-row">
+                <span class="mv-form-label">Length</span>
+                <input id="mv-scene-dur" class="basemap-range-slider" type="range" min="1" max="30" step="0.5" value="${scene.duration}" />
+                <span id="mv-scene-dur-val" class="mv-val-readout">${scene.duration}s</span>
+            </div>
+
+            <div class="mv-form-box">
+                <div class="mv-form-row mv-space-between">
+                    <label class="mv-check-label">
+                        <input id="mv-fc-play" type="checkbox" ${scene.forecastPlay ? 'checked' : ''} />
+                        <span>Forecast: Play</span>
+                    </label>
+                    ${scene.forecastPlay ? `
+                        <label class="mv-check-label">
+                            <input id="mv-fc-loop" type="checkbox" ${scene.forecastLoop ? 'checked' : ''} />
+                            <span>Loop</span>
+                        </label>
+                    ` : ''}
+                </div>
+                ${scene.forecastPlay ? `
+                    <div class="mv-form-row">
+                        <select id="mv-fc-from" class="mv-select">${steps.map((s) => `<option value="${s.index}" ${s.index === scene.fromStepIndex ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+                        <span class="mv-arrow-sep">→</span>
+                        <select id="mv-fc-to" class="mv-select">${steps.map((s) => `<option value="${s.index}" ${s.index === scene.toStepIndex ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+                        <input id="mv-fc-fps" class="mv-num-input" type="number" min="1" max="15" value="${scene.forecastFps || 4}" title="Frames per second" />
+                        <span class="mv-unit-mini">fps</span>
+                    </div>
+                ` : ''}
+            </div>
+
+            <div class="mv-form-row">
+                <span class="mv-form-label">Camera</span>
+                <div class="mv-seg-group">
+                    ${[
+                        { id: 'still', label: 'Still' },
+                        { id: 'push', label: 'Push-in' },
+                        { id: 'drift', label: 'Drift' }
+                    ].map((c) => `<button type="button" class="mv-seg-btn ${scene.cameraMotion === c.id ? 'active' : ''}" data-cam="${c.id}">${c.label}</button>`).join('')}
+                </div>
+            </div>
+
+            <div class="mv-form-row">
+                <span class="mv-form-label">When done</span>
+                <div class="mv-seg-group">
+                    <button type="button" class="mv-seg-btn ${scene.whenDone === 'keep' ? 'active' : ''}" data-done="keep">Keep playing</button>
+                    <button type="button" class="mv-seg-btn ${scene.whenDone === 'wait' ? 'active' : ''}" data-done="wait">Wait for Space</button>
+                </div>
+            </div>
+
+            <button type="button" id="btn-mv-update-scene" class="mv-secondary-btn">Update from current map</button>
+        `;
+
+        bodyHost.querySelector('#mv-scene-name')?.addEventListener('input', (e) => {
+            scene.name = e.target.value || `Scene ${sceneIdx + 1}`;
+            renderTimeBar();
+            renderSceneCards();
+        });
+        bodyHost.querySelector('#mv-scene-dur')?.addEventListener('input', (e) => {
+            scene.duration = parseFloat(e.target.value);
+            const vEl = bodyHost.querySelector('#mv-scene-dur-val');
+            if (vEl) vEl.textContent = `${scene.duration}s`;
+            renderTopRow();
+            renderTimeBar();
+            renderSceneCards();
+        });
+        bodyHost.querySelector('#mv-fc-play')?.addEventListener('change', (e) => {
+            updateSceneProp(scene.id, { forecastPlay: e.target.checked });
+        });
+        bodyHost.querySelector('#mv-fc-loop')?.addEventListener('change', (e) => {
+            updateSceneProp(scene.id, { forecastLoop: e.target.checked });
+        });
+        bodyHost.querySelector('#mv-fc-from')?.addEventListener('change', (e) => {
+            updateSceneProp(scene.id, { fromStepIndex: parseInt(e.target.value, 10) });
+        });
+        bodyHost.querySelector('#mv-fc-to')?.addEventListener('change', (e) => {
+            updateSceneProp(scene.id, { toStepIndex: parseInt(e.target.value, 10) });
+        });
+        bodyHost.querySelector('#mv-fc-fps')?.addEventListener('input', (e) => {
+            const v = parseInt(e.target.value, 10);
+            if (v >= 1 && v <= 15) scene.forecastFps = v;
+        });
+        bodyHost.querySelectorAll('[data-cam]').forEach((b) => {
+            b.addEventListener('click', () => updateSceneProp(scene.id, { cameraMotion: b.dataset.cam }));
+        });
+        bodyHost.querySelectorAll('[data-done]').forEach((b) => {
+            b.addEventListener('click', () => updateSceneProp(scene.id, { whenDone: b.dataset.done }));
+        });
+        bodyHost.querySelector('#btn-mv-update-scene')?.addEventListener('click', () => {
+            updateSceneFromCurrentMap(scene.id);
+        });
+
+    } else if (activeTab === 'drawings') {
+        const items = scene.drawings || [];
+        if (items.length === 0) {
+            bodyHost.innerHTML = `<div class="mv-empty-inspector">No drawings in this scene yet. Use the pencil tool on the left rail to draw, then click <b>Update from current map</b>.</div>`;
+            return;
+        }
+
+        bodyHost.innerHTML = `
+            <div class="mv-drawings-list">
+                ${items.map((obj, idx) => {
+                    const anim = obj.anim || { type: getDefaultAnimForDrawObj(obj), timing: 'after', startAt: 0, duration: 1.5 };
+                    const isExp = expandedDrawingIdx === idx;
+                    return `
+                        <div class="mv-draw-item-wrap ${isExp ? 'is-expanded' : ''}" draggable="true" data-d-idx="${idx}">
+                            <div class="mv-draw-row">
+                                <span class="mv-draw-order">${idx + 1}</span>
+                                <button type="button" class="mv-draw-name-btn" data-d-expand="${idx}">${getDrawObjectDisplayName(obj)}</button>
+                                <select class="mv-draw-anim-sel" data-d-anim="${idx}">
+                                    ${ANIM_OPTIONS.map((a) => `<option value="${a.id}" ${anim.type === a.id ? 'selected' : ''}>${a.label}</option>`).join('')}
+                                </select>
+                            </div>
+                            ${isExp ? `
+                                <div class="mv-draw-timing-box">
+                                    <div class="mv-form-row">
+                                        <select class="mv-select" data-d-timing="${idx}">
+                                            <option value="after" ${anim.timing === 'after' ? 'selected' : ''}>After previous</option>
+                                            <option value="with" ${anim.timing === 'with' ? 'selected' : ''}>With previous</option>
+                                            <option value="at" ${anim.timing === 'at' ? 'selected' : ''}>At a time…</option>
+                                        </select>
+                                        ${anim.timing === 'at' ? `
+                                            <input class="mv-num-input" type="number" min="0" max="60" step="0.2" value="${anim.startAt ?? 0}" data-d-start="${idx}" />
+                                            <span class="mv-unit-mini">s</span>
+                                        ` : ''}
+                                        <span class="mv-unit-mini">over</span>
+                                        <input class="basemap-range-slider" type="range" min="0.2" max="5" step="0.2" value="${anim.duration ?? 1.5}" data-d-dur="${idx}" />
+                                        <span class="mv-val-readout">${(anim.duration ?? 1.5).toFixed(1)}s</span>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+
+        bodyHost.querySelectorAll('[data-d-expand]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.dExpand, 10);
+                expandedDrawingIdx = expandedDrawingIdx === idx ? null : idx;
+                renderInspector();
+            });
+        });
+
+        bodyHost.querySelectorAll('[data-d-anim]').forEach((sel) => {
+            sel.addEventListener('change', (e) => {
+                const idx = parseInt(sel.dataset.dAnim, 10);
+                if (!items[idx].anim) items[idx].anim = { timing: 'after', startAt: 0, duration: 1.5 };
+                items[idx].anim.type = e.target.value;
+            });
+        });
+
+        bodyHost.querySelectorAll('[data-d-timing]').forEach((sel) => {
+            sel.addEventListener('change', (e) => {
+                const idx = parseInt(sel.dataset.dTiming, 10);
+                items[idx].anim.timing = e.target.value;
+                renderInspector();
+            });
+        });
+
+        bodyHost.querySelectorAll('[data-d-start]').forEach((inp) => {
+            inp.addEventListener('input', (e) => {
+                const idx = parseInt(inp.dataset.dStart, 10);
+                items[idx].anim.startAt = Math.max(0, parseFloat(e.target.value) || 0);
+            });
+        });
+
+        bodyHost.querySelectorAll('[data-d-dur]').forEach((inp) => {
+            inp.addEventListener('input', (e) => {
+                const idx = parseInt(inp.dataset.dDur, 10);
+                items[idx].anim.duration = parseFloat(e.target.value);
+                const valEl = inp.parentElement.querySelector('.mv-val-readout');
+                if (valEl) valEl.textContent = `${items[idx].anim.duration.toFixed(1)}s`;
+            });
+        });
+
+        bodyHost.querySelectorAll('.mv-draw-item-wrap').forEach((row) => {
+            const toIdx = parseInt(row.dataset.dIdx, 10);
+            row.addEventListener('dragstart', () => { dragDrawRowFromIdx = toIdx; });
+            row.addEventListener('dragover', (e) => e.preventDefault());
+            row.addEventListener('drop', (e) => {
+                e.preventDefault();
+                if (dragDrawRowFromIdx !== null && dragDrawRowFromIdx !== toIdx) {
+                    const [moved] = items.splice(dragDrawRowFromIdx, 1);
+                    items.splice(toIdx, 0, moved);
+                    renderInspector();
+                }
+                dragDrawRowFromIdx = null;
+            });
+        });
+
+    } else if (activeTab === 'transition') {
+        if (sceneIdx <= 0) {
+            bodyHost.innerHTML = `<div class="mv-empty-inspector">The first scene fades in from black when the movie starts. Select scene 2 or later to configure transitions.</div>`;
+            return;
+        }
+
+        const tr = scene.transitionIn || { type: 'fly', duration: 2.0, pullBack: 2.0 };
+        bodyHost.innerHTML = `
+            <div class="mv-trans-header">Transition from scene ${sceneIdx} into this scene</div>
+            <div class="mv-trans-grid">
+                ${TRANSITION_OPTIONS.map((opt) => `
+                    <button type="button" class="mv-trans-tile ${tr.type === opt.id ? 'active' : ''}" data-tr-type="${opt.id}">
+                        ${opt.icon}
+                        <span>${opt.label}</span>
+                    </button>
+                `).join('')}
+            </div>
+
+            ${tr.type !== 'cut' ? `
+                <div class="mv-form-row" style="margin-top: 8px;">
+                    <span class="mv-form-label">Duration</span>
+                    <input id="mv-tr-dur" class="basemap-range-slider" type="range" min="0.2" max="6" step="0.2" value="${tr.duration ?? 1.6}" />
+                    <span id="mv-tr-dur-val" class="mv-val-readout">${(tr.duration ?? 1.6).toFixed(1)}s</span>
+                </div>
+            ` : ''}
+
+            ${tr.type === 'fly' ? `
+                <div class="mv-form-row">
+                    <span class="mv-form-label">Pull back</span>
+                    <input id="mv-tr-pull" class="basemap-range-slider" type="range" min="1.1" max="3.5" step="0.1" value="${tr.pullBack ?? 2.0}" />
+                    <span id="mv-tr-pull-val" class="mv-val-readout">${(tr.pullBack ?? 2.0).toFixed(1)}×</span>
+                </div>
+            ` : ''}
+        `;
+
+        bodyHost.querySelectorAll('[data-tr-type]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const nextType = btn.dataset.trType;
+                updateSceneTransition(scene.id, {
+                    type: nextType,
+                    duration: nextType === 'cut' ? 0 : (tr.duration || 1.6)
+                });
+            });
+        });
+
+        bodyHost.querySelector('#mv-tr-dur')?.addEventListener('input', (e) => {
+            const v = parseFloat(e.target.value);
+            tr.duration = v;
+            const vEl = bodyHost.querySelector('#mv-tr-dur-val');
+            if (vEl) vEl.textContent = `${v.toFixed(1)}s`;
+            renderTopRow();
+            renderTimeBar();
+            renderSceneCards();
+        });
+
+        bodyHost.querySelector('#mv-tr-pull')?.addEventListener('input', (e) => {
+            const v = parseFloat(e.target.value);
+            tr.pullBack = v;
+            const vEl = bodyHost.querySelector('#mv-tr-pull-val');
+            if (vEl) vEl.textContent = `${v.toFixed(1)}×`;
+        });
+    }
+}
+
+function renderAll() {
+    if (!panelEl || !isOpen) return;
+    renderTopRow();
+    renderTimeBar();
+    renderSceneCards();
+    renderInspector();
+}
+
+export function initMovieEditor(map) {
+    if (map) {
+        mapRef = map;
+        setMovieMapRef(map);
+    }
+    if (panelEl) return;
+
+    panelEl = document.createElement('section');
+    panelEl.id = 'movie-editor-panel';
+    panelEl.className = 'movie-editor-panel';
+    panelEl.style.display = 'none';
+    panelEl.innerHTML = `
+        <div class="mv-top-row">
+            <div class="mv-top-left">
+                <span class="mv-brand">Movie</span>
+                <button type="button" id="btn-mv-preview" class="mv-top-btn">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span>Preview scene</span>
+                </button>
+                <button type="button" id="btn-mv-play-all" class="mv-top-btn" title="Play from start">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+                </button>
+                <span id="movie-timer-readout" class="mv-timer-readout">0:00.0 / 0:00.0</span>
+            </div>
+            <div class="mv-top-right">
+                <button type="button" id="btn-mv-save-scene" class="mv-top-btn">+ Save view as new scene</button>
+                <button type="button" id="btn-mv-present" class="mv-present-btn">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span>Present</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="mv-workspace-grid">
+            <div class="mv-timeline-col">
+                <div id="movie-timebar-host" class="mv-timebar-host"></div>
+                <div id="movie-cards-strip" class="mv-cards-strip"></div>
+            </div>
+            <div class="mv-inspector-col">
+                <div id="mv-inspector-tabs" class="mv-inspector-tabs"></div>
+                <div id="mv-inspector-body" class="mv-inspector-body"></div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(panelEl);
+
+    panelEl.querySelector('#btn-mv-save-scene')?.addEventListener('click', () => {
+        saveCurrentViewAsNewScene();
+    });
+
+    // Live-sync active scene's drawings list when user draws while Movie Studio is open
+    setDrawChangeCallback(() => {
+        if (!isOpen) return;
+        const sel = getSelectedScene();
+        if (sel) {
+            sel.drawings = getDrawingsSnapshot();
+            renderSceneCards();
+            if (activeTab === 'drawings') renderInspector();
+        }
+    });
+
+    setMovieChangeCallback(() => {
+        renderAll();
+    });
+
+    document.getElementById('btn-movie-mode')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleMovieMode();
+    });
+
+    window.addEventListener('pointerdown', (e) => {
+        if (cardCtxMenu && !e.target?.closest?.('#movie-card-ctx-menu')) {
+            hideCardContextMenu();
+        }
+    });
+}
