@@ -216,7 +216,7 @@ export function captureSceneSnapshot(existingScene = null) {
         transitionIn: existingScene?.transitionIn
             ? JSON.parse(JSON.stringify(existingScene.transitionIn))
             : {
-                type: scenes.length === 0 ? 'cut' : 'fly',
+                type: scenes.length === 0 ? 'cut' : 'panplay',
                 duration: 2.0,
                 pullBack: 2.0,
                 midpoint: null
@@ -353,7 +353,7 @@ function getChunkIndicesForScene(scene, steps) {
     return Array.from(set);
 }
 
-export async function restoreSceneToMap(scene, nextScene = null) {
+export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
     if (!scene || isRestoring) return;
     isRestoring = true;
 
@@ -395,7 +395,7 @@ export async function restoreSceneToMap(scene, nextScene = null) {
                 b.classList.toggle('active', b.getAttribute('data-view') === scene.view);
             });
         }
-        if (mapRef && scene.camera) {
+        if (!opts.skipCamera && mapRef && scene.camera) {
             mapRef.jumpTo(scene.camera);
         }
 
@@ -935,9 +935,39 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 captureTransitionSnapshot();
             }
 
+            const sameData =
+                prevScene.model === scene.model &&
+                prevScene.param === scene.param &&
+                (prevScene.activeModelRun || null) === (scene.activeModelRun || null);
+
+            const prevEndStep = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
+            const nextStartStep = scene.forecastPlay ? (scene.fromStepIndex ?? scene.stepIndex ?? 0) : (scene.stepIndex ?? 0);
+            let lastTrStep = -1;
+
+            // Preload intermediate chunks for Pan & Play when both scenes share the same model/param
+            if (tr.type === 'panplay' && sameData && stateManager.globalSteps?.length > 0) {
+                const steps = stateManager.globalSteps;
+                const lo = Math.max(0, Math.min(prevEndStep, nextStartStep));
+                const hi = Math.min(steps.length - 1, Math.max(prevEndStep, nextStartStep));
+                const spanChunks = new Set();
+                for (let sIdx = lo; sIdx <= hi; sIdx++) {
+                    if (steps[sIdx]?.chunkIndex !== undefined) spanChunks.add(steps[sIdx].chunkIndex);
+                }
+                for (const cIdx of spanChunks) {
+                    if (!stateManager.loadedChunkBitmaps[cIdx]) {
+                        try {
+                            const bmp = await loadChunkBitmap(cIdx, stateManager.loadGeneration);
+                            getShaderLayer()?.preloadChunkTexture?.(cIdx, bmp);
+                        } catch (e) {}
+                    }
+                }
+            }
+
             let dataSwitched = false;
-            if (tr.type !== 'fly') {
+            if (tr.type !== 'fly' && tr.type !== 'panplay') {
                 await restoreSceneToMap(scene, nextScene);
+            } else if (tr.type === 'panplay' && sameData) {
+                setDrawPlaybackState(false, 0, []);
             }
 
             const trStartMs = performance.now();
@@ -946,6 +976,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     if (!previewState.active || aborted) { resolve(); return; }
                     const trElapsed = (now - trStartMs) / 1000;
                     const p = Math.min(1, trElapsed / trDur);
+                    const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 
                     if (!isPresent && timerEl) {
                         const m = Math.floor(playheadSec / 60);
@@ -956,14 +987,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     }
                     updateLivePlayheadUI();
 
-                    if (tr.type === 'fly') {
-                        applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
-                        if (p >= 0.5 && !dataSwitched) {
-                            dataSwitched = true;
-                            restoreSceneToMap(scene, nextScene).catch(() => {});
-                        }
-                    } else if (tr.type === 'zoom') {
-                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                    if (tr.type === 'panplay') {
                         const c0 = prevScene.camera;
                         const c1 = scene.camera;
                         mapRef?.jumpTo({
@@ -972,14 +996,24 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
                             pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
                         });
-                    } else if (tr.type === 'spin') {
-                        const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-                        const c0 = prevScene.camera;
-                        const c1 = scene.camera;
-                        mapRef?.jumpTo({
-                            center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
-                            zoom: (1 - ease) * c0.zoom + ease * c1.zoom
-                        });
+
+                        if (sameData && stateManager.globalSteps?.length > 0) {
+                            const targetStep = Math.round(prevEndStep + (nextStartStep - prevEndStep) * p);
+                            if (targetStep !== lastTrStep) {
+                                lastTrStep = targetStep;
+                                setStepIndex(targetStep);
+                                renderFrame(targetStep);
+                            }
+                        } else if (p >= 0.5 && !dataSwitched) {
+                            dataSwitched = true;
+                            restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
+                        }
+                    } else if (tr.type === 'fly') {
+                        applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
+                        if (p >= 0.5 && !dataSwitched) {
+                            dataSwitched = true;
+                            restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
+                        }
                     } else {
                         renderTransitionVisual(tr.type, p);
                     }
@@ -988,8 +1022,11 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                         previewState.rafId = requestAnimationFrame(trTick);
                     } else {
                         hideTransitionCanvas();
-                        if (tr.type === 'fly' && !dataSwitched) {
-                            restoreSceneToMap(scene, nextScene).catch(() => {});
+                        if ((tr.type === 'fly' || (tr.type === 'panplay' && !sameData)) && !dataSwitched) {
+                            await restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
+                        }
+                        if (tr.type === 'panplay' && sameData) {
+                            await restoreSceneToMap(scene, nextScene, { skipCamera: true }).catch(() => {});
                         }
                         resolve();
                     }
