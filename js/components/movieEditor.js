@@ -19,7 +19,10 @@ import {
     getMovieTimelineSegments,
     getMovieTotalDuration,
     restoreSceneToMap,
-    formatStepLabel
+    formatStepLabel,
+    isScenePreviewing,
+    startScenePreview,
+    stopMoviePlayback
 } from '../core/movieEngine.js';
 import {
     getDrawObjectDisplayName,
@@ -86,6 +89,7 @@ export function toggleMovieMode(force = null) {
     if (isOpen) {
         renderAll();
     } else {
+        stopMoviePlayback();
         hideCardContextMenu();
     }
 
@@ -142,6 +146,16 @@ function renderTopRow() {
     const timerEl = panelEl?.querySelector('#movie-timer-readout');
     if (timerEl) {
         timerEl.textContent = `${formatTimer(getPlayheadSec())} / ${formatTimer(getMovieTotalDuration())}`;
+    }
+
+    const prevBtn = panelEl?.querySelector('#btn-mv-preview');
+    if (prevBtn) {
+        const active = isScenePreviewing();
+        prevBtn.classList.toggle('is-previewing', active);
+        prevBtn.disabled = !active && getScenes().length === 0;
+        prevBtn.innerHTML = active
+            ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg><span>Stop preview</span>`
+            : `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Preview scene</span>`;
     }
 }
 
@@ -745,6 +759,14 @@ export function initMovieEditor(map) {
 
     panelEl.querySelector('#btn-mv-save-scene')?.addEventListener('click', () => {
         saveCurrentViewAsNewScene();
+    });
+    panelEl.querySelector('#btn-mv-preview')?.addEventListener('click', () => {
+        if (isScenePreviewing()) {
+            stopMoviePlayback();
+        } else {
+            const scene = getSelectedScene();
+            if (scene) startScenePreview(scene);
+        }
     });
 
     // Live-sync active scene's drawings list when user draws while Movie Studio is open
