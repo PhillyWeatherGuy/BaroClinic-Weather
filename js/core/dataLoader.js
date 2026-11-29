@@ -560,3 +560,210 @@ export function evictUnusedChunks(keepChunkIndices = [], shaderLayerRef = null) 
         }
     }
 }
+
+/**
+ * 🌟 Quietly fetches & decodes a future scene's manifest + needed chunks into an isolated staging object
+ * without touching stateManager or interrupting the currently playing scene.
+ */
+export async function stageManifestAndChunks(run = null, model = null, param = null, neededSteps = [0], signal = null) {
+    const rawModel = (model || 'ecmwf').toLowerCase();
+    const activeParam = (param || '2t').toLowerCase();
+    const baseUrl = stateManager.DEFAULT_BASE_URL || stateManager.BASE_URL;
+
+    let activeModel = rawModel;
+    let memberTag = null;
+    const memberMatch = rawModel.match(/aifs_ens_(\d+)_(\d+)/);
+    if (memberMatch) {
+        activeModel = 'aifs_ens';
+        memberTag = `m${String(memberMatch[1]).padStart(2, '0')}-m${String(memberMatch[2]).padStart(2, '0')}`;
+    } else if (rawModel === 'aifs_ens') {
+        memberTag = 'm01-m10';
+    }
+
+    let manifestParam = activeParam;
+    if (activeParam === 'pva') manifestParam = 'z500';
+    else if (activeParam === 'asnow_rrfs') manifestParam = 'asnow';
+    else if (activeParam.endsWith('_rrfs')) manifestParam = activeParam.replace('_rrfs', '');
+
+    const urlsToTry = [];
+    if (run && run.year && run.month && run.day && run.cycle && !activeModel.startsWith('era5')) {
+        const dateStr = `${run.year}${run.month}${run.day}`;
+        const cycleStr = run.cycle.toLowerCase();
+        const pName = (activeParam === 'pva') ? 'z500' : manifestParam;
+        if (memberTag) {
+            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}_manifest.json`);
+            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}.json`);
+        } else {
+            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_manifest.json`);
+        }
+    }
+
+    if (memberTag) {
+        if (memberTag === 'm01-m10') urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_manifest.json`);
+        urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_${memberTag}_manifest.json`);
+        urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_manifest_${memberTag}.json`);
+        urlsToTry.push(`${baseUrl}${rawModel}_${manifestParam}_manifest.json`);
+    } else {
+        urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_manifest.json`);
+    }
+
+    let manifest = null;
+    for (const url of urlsToTry) {
+        if (signal?.aborted) return null;
+        try {
+            const resp = await fetch(url, { signal, cache: 'default' });
+            if (resp.ok) {
+                manifest = await resp.json();
+                break;
+            }
+        } catch (e) {
+            if (e.name === 'AbortError') return null;
+        }
+    }
+    if (!manifest) return null;
+
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const totalFramesCount = manifest.total_frames || 0;
+    const mobileStepInterval = (isMobile && totalFramesCount > 70) ? 3 : 1;
+
+    const globalSteps = [];
+    const chunks = manifest.chunks || [];
+    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+        const steps = chunks[cIdx].forecast_steps || [];
+        for (let fIdx = 0; fIdx < steps.length; fIdx++) {
+            const stepVal = steps[fIdx];
+            if (mobileStepInterval > 1 && (stepVal % mobileStepInterval !== 0)) continue;
+            globalSteps.push({ step: stepVal, chunkIndex: cIdx, frameIndex: fIdx, col: 0, row: 0 });
+        }
+    }
+
+    const chunkIndices = new Set();
+    (neededSteps || [0]).forEach((idx) => {
+        const clamped = Math.max(0, Math.min(globalSteps.length - 1, idx || 0));
+        if (globalSteps[clamped]?.chunkIndex !== undefined) {
+            chunkIndices.add(globalSteps[clamped].chunkIndex);
+        }
+    });
+
+    const bitmaps = {};
+    const rawBytes = {};
+    const frameW = manifest.frame_width || 1440;
+    const frameH = manifest.frame_height || 721;
+    const frameSize = frameW * frameH;
+    const shouldUpscale = Boolean(manifest.upscale_2x);
+
+    for (const chunkIdx of chunkIndices) {
+        if (signal?.aborted) return null;
+        const chunk = chunks[chunkIdx];
+        if (!chunk) continue;
+
+        try {
+            const chunkUrl = chunk.file.startsWith('http') ? chunk.file : baseUrl + chunk.file;
+            const resp = await fetch(chunkUrl, { signal, cache: 'default' });
+            if (!resp.ok) continue;
+
+            const numFrames = (chunk.forecast_steps || []).length || chunk.frame_count || 1;
+            if (chunk.file.endsWith('.bin')) {
+                const buf = await resp.arrayBuffer();
+                let bytes = new Uint8Array(buf);
+                if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+                    try {
+                        const stream = new Response(buf).body.pipeThrough(new DecompressionStream('gzip'));
+                        bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+                    } catch (e) {}
+                }
+                rawBytes[chunkIdx] = bytes;
+
+                let ptypeBytes = null;
+                if (chunk.ptype_file) {
+                    try {
+                        const pResp = await fetch(`${baseUrl}${chunk.ptype_file}`, { signal, cache: 'default' });
+                        if (pResp.ok) {
+                            const pBuf = await pResp.arrayBuffer();
+                            let rawP = new Uint8Array(pBuf);
+                            if (rawP[0] === 0x1f && rawP[1] === 0x8b) {
+                                const stream = new Response(pBuf).body.pipeThrough(new DecompressionStream('gzip'));
+                                rawP = new Uint8Array(await new Response(stream).arrayBuffer());
+                            }
+                            ptypeBytes = rawP;
+                        }
+                    } catch (e) {}
+                }
+
+                if (manifest.grid) {
+                    const frames = [];
+                    const ptypeFrames = ptypeBytes ? [] : null;
+                    for (let f = 0; f < numFrames; f++) {
+                        const s = f * frameSize;
+                        frames.push(bytes.subarray(s, s + frameSize));
+                        if (ptypeBytes) ptypeFrames.push(ptypeBytes.subarray(s, s + frameSize));
+                    }
+                    bitmaps[chunkIdx] = { frames, ptypeFrames, width: frameW, height: frameH, isVolume: true, isRaw: true, hasPtype: Boolean(ptypeBytes) };
+                } else if (manifest.type === 'ensemble_chunked') {
+                    const numMembers = manifest.members || 10;
+                    const memberBytes = chunk.member_size_bytes || (numFrames * frameSize);
+                    const outFrames = [];
+                    for (let f = 0; f < numFrames; f++) {
+                        const memberFrames = [];
+                        for (let m = 0; m < numMembers; m++) {
+                            const s = (m * memberBytes) + (f * frameSize);
+                            memberFrames.push({ data: bytes.subarray(s, s + frameSize), ptype: ptypeBytes ? ptypeBytes.subarray(s, s + frameSize) : null });
+                        }
+                        outFrames.push(memberFrames);
+                    }
+                    bitmaps[chunkIdx] = { frames: outFrames, width: frameW, height: frameH, isVolume: true, isEnsemble: true, isRaw: true, hasPtype: Boolean(ptypeBytes) };
+                } else {
+                    const outFrames = [];
+                    for (let f = 0; f < numFrames; f++) {
+                        if (signal?.aborted) {
+                            outFrames.forEach((b) => b?.close?.());
+                            return null;
+                        }
+                        const s = f * frameSize;
+                        const bmp = await frameToBitmap(bytes.subarray(s, s + frameSize), frameW, frameH, shouldUpscale, ptypeBytes ? ptypeBytes.subarray(s, s + frameSize) : null);
+                        outFrames.push(bmp);
+                    }
+                    bitmaps[chunkIdx] = { frames: outFrames, width: shouldUpscale ? frameW * 2 : frameW, height: shouldUpscale ? frameH * 2 : frameH, isVolume: true };
+                }
+            } else {
+                const blob = await resp.blob();
+                const fullBmp = await createImageBitmap(blob);
+                const outFrames = [];
+                for (let f = 0; f < numFrames; f++) {
+                    outFrames.push(await createImageBitmap(fullBmp, f * frameW, 0, frameW, frameH, shouldUpscale ? { resizeWidth: frameW * 2, resizeHeight: frameH * 2, resizeQuality: 'high' } : undefined));
+                }
+                fullBmp.close();
+                bitmaps[chunkIdx] = { frames: outFrames, width: shouldUpscale ? frameW * 2 : frameW, height: shouldUpscale ? frameH * 2 : frameH, isVolume: true };
+            }
+        } catch (e) {
+            if (e.name === 'AbortError') return null;
+        }
+    }
+
+    return {
+        model: rawModel,
+        param: activeParam,
+        activeModelRun: run?.id || null,
+        manifest,
+        globalSteps,
+        bitmaps,
+        rawBytes
+    };
+}
+
+export function disposeStagedAssets(staged) {
+    if (!staged || !staged.bitmaps) return;
+    for (const key of Object.keys(staged.bitmaps)) {
+        const item = staged.bitmaps[key];
+        if (item && item.frames) {
+            item.frames.forEach((f) => {
+                if (Array.isArray(f)) f.forEach((b) => b?.close?.());
+                else f?.close?.();
+            });
+        } else {
+            item?.close?.();
+        }
+    }
+    staged.bitmaps = {};
+    staged.rawBytes = {};
+}
