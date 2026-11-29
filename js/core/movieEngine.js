@@ -68,6 +68,8 @@ let transCanvas = null;
 let transCtx = null;
 let stagedNext = null;
 let stagingAbortCtrl = null;
+let isExporting = false;
+let exportCancelled = false;
 
 export function setMovieMapRef(map) {
     mapRef = map;
@@ -1345,6 +1347,369 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             stopPresentation();
         } else {
             stopMoviePlayback(false);
+        }
+    }
+}
+
+/* =========================================================================
+   DETERMINISTIC 1080p MP4 EXPORT (WebCodecs + mp4-muxer)
+   ========================================================================= */
+
+export function isExportingMovie() {
+    return isExporting;
+}
+
+export function cancelMovieExport() {
+    exportCancelled = true;
+}
+
+function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut') {
+    if (!mapRef) return;
+    const isLight = document.body.classList.contains('light-mode');
+    expCtx.fillStyle = isLight ? '#f1f5f9' : '#02040a';
+    expCtx.fillRect(0, 0, targetW, targetH);
+
+    // 1. Map Canvas (aspect-filled to 16:9 matching preview matte)
+    if (typeof mapRef._render === 'function') {
+        try { mapRef._render(); } catch (e) {}
+    }
+    const mapCvs = mapRef.getCanvas();
+    if (mapCvs && mapCvs.width > 0 && mapCvs.height > 0) {
+        const srcAspect = mapCvs.width / mapCvs.height;
+        const dstAspect = targetW / targetH;
+        let sx = 0, sy = 0, sw = mapCvs.width, sh = mapCvs.height;
+        if (srcAspect > dstAspect) {
+            sw = mapCvs.height * dstAspect;
+            sx = (mapCvs.width - sw) / 2;
+        } else {
+            sh = mapCvs.width / dstAspect;
+            sy = (mapCvs.height - sh) / 2;
+        }
+        expCtx.drawImage(mapCvs, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+        // 2. Vector Drawings Overlay Canvas
+        const drawCvs = getDrawCanvasElement();
+        if (drawCvs && drawCvs.width > 0 && drawCvs.height > 0) {
+            const dsx = (sx / mapCvs.width) * drawCvs.width;
+            const dsy = (sy / mapCvs.height) * drawCvs.height;
+            const dsw = (sw / mapCvs.width) * drawCvs.width;
+            const dsh = (sh / mapCvs.height) * drawCvs.height;
+            expCtx.drawImage(drawCvs, dsx, dsy, dsw, dsh, 0, 0, targetW, targetH);
+        }
+
+        // 3. Visual Transition Overlays (Fade / Slide / Wipe)
+        if (trSnapshot && trProgress < 1 && ['fade', 'slide', 'wipe'].includes(trType)) {
+            expCtx.save();
+            if (trType === 'fade') {
+                expCtx.globalAlpha = 1 - trProgress;
+                expCtx.drawImage(trSnapshot, 0, 0, targetW, targetH);
+            } else if (trType === 'slide') {
+                expCtx.drawImage(trSnapshot, -trProgress * targetW, 0, targetW, targetH);
+            } else if (trType === 'wipe') {
+                expCtx.beginPath();
+                expCtx.rect(trProgress * targetW, 0, (1 - trProgress) * targetW, targetH);
+                expCtx.clip();
+                expCtx.drawImage(trSnapshot, 0, 0, targetW, targetH);
+            }
+            expCtx.restore();
+        }
+    }
+
+    // 4. Broadcast Legend Bar Overlay (top of frame)
+    const cbCanvas = document.getElementById('legend-colorbar-canvas');
+    const headerEl = document.querySelector('.legend-sec-header .legend-section-content');
+    const initEl = document.querySelector('[data-element-id="init"] .legend-section-content');
+    const fhrEl = document.querySelector('[data-element-id="fhr"] .legend-section-content');
+    const validEl = document.querySelector('[data-element-id="valid"] .legend-section-content');
+    const tickLabels = document.querySelectorAll('.legend-tick-label');
+
+    const barH = Math.round(targetH * 0.058); // ~62px on 1080p
+    expCtx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(19, 23, 34, 0.94)';
+    expCtx.fillRect(0, 0, targetW, barH);
+    expCtx.fillStyle = isLight ? '#cbd5e1' : '#2b3547';
+    expCtx.fillRect(0, barH - 1, targetW, 1);
+
+    const txtCol = isLight ? '#0f172a' : '#f8fafc';
+    const subCol = isLight ? '#475569' : '#94a3b8';
+
+    if (headerEl) {
+        expCtx.fillStyle = txtCol;
+        expCtx.font = `700 ${Math.round(barH * 0.28)}px 'Roboto', sans-serif`;
+        expCtx.textAlign = 'left';
+        expCtx.textBaseline = 'middle';
+        expCtx.fillText(headerEl.textContent || '', 20, barH * 0.35);
+    }
+
+    const timeY = barH * 0.72;
+    expCtx.font = `500 ${Math.round(barH * 0.22)}px 'Roboto', sans-serif`;
+    expCtx.fillStyle = subCol;
+    let timeX = 20;
+
+    if (initEl) {
+        expCtx.fillText(initEl.textContent || '', timeX, timeY);
+        timeX += expCtx.measureText(initEl.textContent || '').width + 12;
+    }
+    if (fhrEl) {
+        expCtx.fillStyle = '#2563eb';
+        expCtx.font = `700 ${Math.round(barH * 0.22)}px monospace`;
+        expCtx.fillText(fhrEl.textContent || '', timeX, timeY);
+        timeX += expCtx.measureText(fhrEl.textContent || '').width + 12;
+        expCtx.font = `500 ${Math.round(barH * 0.22)}px 'Roboto', sans-serif`;
+        expCtx.fillStyle = subCol;
+    }
+    if (validEl) {
+        expCtx.fillText(validEl.textContent || '', timeX, timeY);
+    }
+
+    if (cbCanvas && cbCanvas.width > 0) {
+        const cbW = Math.round(targetW * 0.44);
+        const cbH = Math.round(barH * 0.26);
+        const cbX = targetW - cbW - 24;
+        const cbY = Math.round(barH * 0.26);
+        expCtx.drawImage(cbCanvas, cbX, cbY, cbW, cbH);
+
+        expCtx.font = `600 ${Math.round(barH * 0.19)}px monospace`;
+        expCtx.fillStyle = txtCol;
+        expCtx.textAlign = 'center';
+        expCtx.textBaseline = 'top';
+
+        tickLabels.forEach((lbl) => {
+            const rawLeft = parseFloat(lbl.style.left) || 0;
+            const lx = cbX + (rawLeft / 100) * cbW;
+            expCtx.fillText(lbl.textContent || '', lx, cbY + cbH + 3);
+        });
+    }
+}
+
+export async function exportMovieToMp4({
+    fps = 30,
+    width = 1920,
+    height = 1080,
+    onProgress = null
+} = {}) {
+    if (scenes.length === 0) throw new Error('No scenes in movie');
+    if (typeof window.VideoEncoder === 'undefined') {
+        throw new Error('WebCodecs VideoEncoder is not supported in this browser.');
+    }
+    if (typeof window.Mp4Muxer === 'undefined') {
+        throw new Error('Mp4Muxer library is not loaded.');
+    }
+
+    isExporting = true;
+    exportCancelled = false;
+    stopMoviePlayback(false);
+
+    const savedScene = getSelectedScene();
+    const totalDuration = getMovieTotalDuration();
+    const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
+    const dt = 1 / fps;
+
+    // Offscreen render & composite canvas
+    const expCanvas = document.createElement('canvas');
+    expCanvas.width = width;
+    expCanvas.height = height;
+    const expCtx = expCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Transition snapshot canvas
+    const snapCanvas = document.createElement('canvas');
+    snapCanvas.width = width;
+    snapCanvas.height = height;
+    const snapCtx = snapCanvas.getContext('2d');
+
+    const muxer = new window.Mp4Muxer.Muxer({
+        target: new window.Mp4Muxer.ArrayBufferTarget(),
+        video: {
+            codec: 'avc',
+            width,
+            height
+        },
+        fastStart: 'in-memory'
+    });
+
+    let codec = 'avc1.4d002a';
+    try {
+        if (typeof VideoEncoder.isConfigSupported === 'function') {
+            const check = await VideoEncoder.isConfigSupported({ codec, width, height });
+            if (!check?.supported) codec = 'avc1.42001f';
+        }
+    } catch (e) {
+        codec = 'avc1.42001f';
+    }
+
+    const encoder = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: (err) => console.error('VideoEncoder error:', err)
+    });
+
+    encoder.configure({
+        codec,
+        width,
+        height,
+        bitrate: 12_000_000,
+        framerate: fps
+    });
+
+    try {
+        const segs = getMovieTimelineSegments();
+        let currentSceneId = null;
+        let lastShownStep = -1;
+        let prevSnapCaptured = false;
+
+        for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+            if (exportCancelled) throw new Error('Export cancelled');
+
+            const t = frameIdx * dt;
+            const seg = segs.find((s) => t >= s.start && t < s.end) || segs[segs.length - 1];
+
+            if (seg.kind === 'scene') {
+                prevSnapCaptured = false;
+                const sc = seg.scene;
+                const scIdx = scenes.findIndex((s) => s.id === sc.id);
+
+                if (currentSceneId !== sc.id) {
+                    currentSceneId = sc.id;
+                    lastShownStep = -1;
+                    if (onProgress) {
+                        onProgress({
+                            progress: frameIdx / totalFrames,
+                            currentFrame: frameIdx + 1,
+                            totalFrames,
+                            statusText: `Preparing ${sc.name}...`
+                        });
+                    }
+                    await restoreSceneToMap(sc, scenes[scIdx + 1] || null, { skipCamera: false, forPlayback: true });
+                    await new Promise((r) => requestAnimationFrame(r));
+                }
+
+                const elapsed = t - seg.start;
+                const p = Math.min(1, elapsed / seg.duration);
+
+                applyCameraAtProgress(sc, p);
+
+                if (sc.forecastPlay && stateManager.globalSteps?.length > 0) {
+                    const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, sc.fromStepIndex ?? 0));
+                    const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, sc.toStepIndex ?? fromIdx));
+                    const count = toIdx - fromIdx + 1;
+                    const fpsVal = Math.max(1, Number(sc.forecastFps) || 4);
+                    const stepOffset = sc.forecastLoop ? (Math.floor(elapsed * fpsVal) % count) : Math.min(count - 1, Math.floor(elapsed * fpsVal));
+                    const targetIdx = fromIdx + stepOffset;
+
+                    if (targetIdx !== lastShownStep) {
+                        lastShownStep = targetIdx;
+                        setStepIndex(targetIdx);
+                        await renderFrame(targetIdx);
+                    }
+                }
+
+                setDrawPlaybackState(true, elapsed, sc.drawings || []);
+                compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+
+            } else if (seg.kind === 'transition') {
+                const tr = seg.transition;
+                const p = Math.min(1, (t - seg.start) / seg.duration);
+                const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                const nextScene = scenes[seg.sceneIndex];
+                const prevScene = scenes[seg.sceneIndex - 1];
+                const sameData = prevScene.model === nextScene.model && prevScene.param === nextScene.param && (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null);
+
+                // Capture snapshot of outgoing scene once for overlay transitions
+                if (!prevSnapCaptured && ['fade', 'slide', 'wipe'].includes(tr.type)) {
+                    snapCtx.drawImage(expCanvas, 0, 0);
+                    prevSnapCaptured = true;
+                    await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                }
+
+                if (tr.type === 'panplay') {
+                    const c0 = prevScene.camera;
+                    const c1 = nextScene.camera;
+                    mapRef?.jumpTo({
+                        center: [(1 - ease) * c0.center[0] + ease * c1.center[0], (1 - ease) * c0.center[1] + ease * c1.center[1]],
+                        zoom: (1 - ease) * c0.zoom + ease * c1.zoom,
+                        bearing: (1 - ease) * (c0.bearing || 0) + ease * (c1.bearing || 0),
+                        pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
+                    });
+
+                    if (sameData && stateManager.globalSteps?.length > 0) {
+                        const pEnd = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
+                        const nStart = nextScene.forecastPlay ? (nextScene.fromStepIndex ?? nextScene.stepIndex ?? 0) : (nextScene.stepIndex ?? 0);
+                        const targetStep = Math.round(pEnd + (nStart - pEnd) * p);
+                        if (targetStep !== lastShownStep) {
+                            lastShownStep = targetStep;
+                            setStepIndex(targetStep);
+                            await renderFrame(targetStep);
+                        }
+                    } else if (p >= 0.5 && currentSceneId !== nextScene.id) {
+                        currentSceneId = nextScene.id;
+                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                    }
+                    setDrawPlaybackState(false, 0, []);
+                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+
+                } else if (tr.type === 'fly') {
+                    applyFlyCamera(prevScene.camera, nextScene.camera, tr.midpoint, tr.pullBack, p);
+                    if (p >= 0.5 && currentSceneId !== nextScene.id) {
+                        currentSceneId = nextScene.id;
+                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                    }
+                    setDrawPlaybackState(false, 0, []);
+                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+
+                } else {
+                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, snapCanvas, p, tr.type);
+                }
+            }
+
+            // Encode frame into H.264
+            const timestampUs = Math.round((frameIdx / fps) * 1_000_000);
+            const vFrame = new VideoFrame(expCanvas, {
+                timestamp: timestampUs,
+                duration: Math.round((1 / fps) * 1_000_000)
+            });
+            const isKeyFrame = frameIdx % (fps * 2) === 0;
+            encoder.encode(vFrame, { keyFrame: isKeyFrame });
+            vFrame.close();
+
+            if (onProgress && frameIdx % 3 === 0) {
+                onProgress({
+                    progress: frameIdx / totalFrames,
+                    currentFrame: frameIdx + 1,
+                    totalFrames,
+                    statusText: `Encoding frame ${frameIdx + 1} / ${totalFrames}...`
+                });
+            }
+
+            // Yield every 6 frames so progress modal renders smoothly
+            if (frameIdx % 6 === 0) {
+                await new Promise((r) => setTimeout(r, 0));
+            }
+        }
+
+        if (onProgress) {
+            onProgress({ progress: 1, currentFrame: totalFrames, totalFrames, statusText: 'Muxing MP4 file...' });
+        }
+
+        await encoder.flush();
+        muxer.finalize();
+
+        const buffer = muxer.target.buffer;
+        const blob = new Blob([buffer], { type: 'video/mp4' });
+
+        // Trigger automatic MP4 download
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `baroclinic_${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+
+    } finally {
+        isExporting = false;
+        exportCancelled = false;
+        setDrawPlaybackState(false, 0, null);
+        if (savedScene) {
+            await restoreSceneToMap(savedScene, null, { skipCamera: false, forPlayback: false });
         }
     }
 }
