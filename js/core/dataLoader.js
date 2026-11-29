@@ -512,3 +512,51 @@ export function purgeAllAppMemory(shaderLayerRef = null) {
     window.lastActiveFrameState = null;
     window.lastManifest = null;
 }
+
+/**
+ * 🌟 Evicts forecast chunks not in keepChunkSet (used by Movie Studio to cap RAM to current + next scene)
+ */
+export function evictUnusedChunks(keepChunkIndices = [], shaderLayerRef = null) {
+    const keepSet = new Set((keepChunkIndices || []).map(Number));
+
+    for (const key of Object.keys(stateManager.loadedChunkBitmaps)) {
+        const chunkIdx = Number(key);
+        if (keepSet.has(chunkIdx)) continue;
+
+        const item = stateManager.loadedChunkBitmaps[key];
+        if (item && item.frames) {
+            item.frames.forEach((frameOrArray) => {
+                if (Array.isArray(frameOrArray)) {
+                    frameOrArray.forEach((bmp) => {
+                        if (bmp && typeof bmp.close === 'function') bmp.close();
+                    });
+                } else if (frameOrArray && typeof frameOrArray.close === 'function') {
+                    frameOrArray.close();
+                }
+            });
+            if (item.ptypeFrames) {
+                item.ptypeFrames.forEach((f) => {
+                    if (f && typeof f.close === 'function') f.close();
+                });
+            }
+        } else if (item && typeof item.close === 'function') {
+            item.close();
+        }
+
+        delete stateManager.loadedChunkBitmaps[key];
+        delete stateManager.chunkPixelData[key];
+
+        if (shaderLayerRef && shaderLayerRef.chunkTextures) {
+            const prefix = `${chunkIdx}_`;
+            for (const texKey of Object.keys(shaderLayerRef.chunkTextures)) {
+                if (texKey === key || texKey.startsWith(prefix)) {
+                    const tex = shaderLayerRef.chunkTextures[texKey];
+                    if (tex && shaderLayerRef.gl && typeof shaderLayerRef.gl.deleteTexture === 'function') {
+                        try { shaderLayerRef.gl.deleteTexture(tex); } catch (e) {}
+                    }
+                    delete shaderLayerRef.chunkTextures[texKey];
+                }
+            }
+        }
+    }
+}
