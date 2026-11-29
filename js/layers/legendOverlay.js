@@ -2931,3 +2931,23 @@ export function initLegendOverlay(map = null) {
     updateLegendOverlay();
     initHistoryIfEmpty();
 }
+
+export function getLegendSnapshot() {
+    if (!canvasRoot) return null;
+    return cloneSnapshot();
+}
+
+export function loadLegendSnapshot(snapJson) {
+    if (!snapJson || !canvasRoot || !dockWrap) return;
+    applySnapshot(snapJson);
+    if (!editMode) {
+        selectedId = null;
+        if (typeof selectedIds !== 'undefined' && selectedIds?.clear) {
+            selectedIds.clear();
+        }
+        updateSelectionClasses();
+    }
+    historyStack = [cloneSnapshot()];
+    historyIndex = 0;
+    notifySelectionChange();
+}
