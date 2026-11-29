@@ -26,7 +26,14 @@ import {
     startFullMoviePlayback,
     advanceMovieIfWaiting,
     isWaitingForSpaceToContinue,
-    getDefaultFlyMidpoint
+    getDefaultFlyMidpoint,
+    startPresentation,
+    stopPresentation,
+    isPresenting,
+    jumpToPrevScene,
+    jumpToNextScene,
+    togglePresentLiveDrawing,
+    getCurrentPresentSceneIndex
 } from '../core/movieEngine.js';
 import {
     getDrawObjectDisplayName,
@@ -816,6 +823,17 @@ function renderInspector() {
 
 function renderAll() {
     if (!panelEl || !isOpen) return;
+
+    if (isPresenting()) {
+        const hudBadge = document.getElementById('movie-present-hud-badge');
+        if (hudBadge && !isWaitingForSpaceToContinue()) {
+            const scenesList = getScenes();
+            hudBadge.textContent = `Scene ${getCurrentPresentSceneIndex() + 1} / ${scenesList.length}`;
+            hudBadge.style.display = 'inline-flex';
+        }
+        return;
+    }
+
     renderTopRow();
     renderTimeBar();
     renderSceneCards();
@@ -881,7 +899,89 @@ export function initMovieEditor(map) {
         }
     });
 
+    panelEl.querySelector('#btn-mv-present')?.addEventListener('click', () => {
+        clearFlyRouteVisualization();
+        startPresentation();
+    });
+
+    // 🌟 Discreet On-Hover Presentation HUD
+    let presentHud = document.getElementById('movie-present-hud');
+    if (!presentHud) {
+        presentHud = document.createElement('div');
+        presentHud.id = 'movie-present-hud';
+        presentHud.className = 'movie-present-hud';
+        presentHud.innerHTML = `
+            <button id="btn-present-prev" class="mv-hud-btn" type="button" title="Previous scene (←)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <span id="movie-present-hud-badge" class="mv-hud-badge">Scene 1 / 1</span>
+            <button id="btn-present-next" class="mv-hud-btn" type="button" title="Next scene / Continue (Space / →)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <span class="mv-hud-sep"></span>
+            <button id="btn-present-draw" class="mv-hud-btn" type="button" title="Live pencil drawing (D)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+            </button>
+            <button id="btn-present-exit" class="mv-hud-btn is-exit" type="button" title="Exit presentation (Esc)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        `;
+        document.body.appendChild(presentHud);
+
+        presentHud.querySelector('#btn-present-prev')?.addEventListener('click', () => jumpToPrevScene());
+        presentHud.querySelector('#btn-present-next')?.addEventListener('click', () => jumpToNextScene());
+        presentHud.querySelector('#btn-present-draw')?.addEventListener('click', () => togglePresentLiveDrawing());
+        presentHud.querySelector('#btn-present-exit')?.addEventListener('click', () => stopPresentation());
+
+        let hudFadeTimer = null;
+        window.addEventListener('mousemove', () => {
+            if (!isPresenting()) return;
+            presentHud.classList.add('is-active');
+            clearTimeout(hudFadeTimer);
+            hudFadeTimer = setTimeout(() => {
+                if (isPresenting()) presentHud.classList.remove('is-active');
+            }, 2600);
+        });
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement && isPresenting()) {
+            stopPresentation();
+        }
+    });
+
     window.addEventListener('keydown', (e) => {
+        if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+
+        // Presentation Mode shortcuts
+        if (isPresenting()) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                stopPresentation();
+                return;
+            }
+            if (e.key === 'd' || e.key === 'D') {
+                e.preventDefault();
+                e.stopPropagation();
+                togglePresentLiveDrawing();
+                return;
+            }
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                e.stopPropagation();
+                jumpToPrevScene();
+                return;
+            }
+            if (e.key === 'ArrowRight' || e.code === 'Space' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                jumpToNextScene();
+                return;
+            }
+        }
+
+        // Standard Preview Mode Spacebar continue
         if (e.code === 'Space' || e.key === ' ') {
             if (isWaitingForSpaceToContinue()) {
                 e.preventDefault();
