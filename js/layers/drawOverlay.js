@@ -86,6 +86,9 @@ let shapeFillOpacity = 0.25;
 let shapeStrokeColor = '#2563eb';
 let shapeStrokeOpacity = 1.0;
 let arrowCurved = false;
+let fillToolStyle = 'solid'; // 'solid' | 'hatched'
+let fillToolColor = '#2563eb';
+let fillToolOpacity = 0.35;
 
 // Universal Opacity & Multi-Direction Fade
 let activeOpacity = 1.0;
@@ -401,10 +404,16 @@ function snapFreehandStroke(pts, isClosedLoop = false) {
         if (rx > 8 && ry > 8) {
             const cx = (minX + maxX) / 2;
             const cy = (minY + maxY) / 2;
+            let signedArea = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+                signedArea += (pts[i].x - cx) * (pts[i + 1].y - cy) - (pts[i + 1].x - cx) * (pts[i].y - cy);
+            }
+            const dir = signedArea >= 0 ? 1 : -1;
+            const startAng = Math.atan2(pts[0].y - cy, pts[0].x - cx);
             const out = [];
             const steps = 48;
             for (let i = 0; i <= steps; i++) {
-                const th = (i / steps) * Math.PI * 2;
+                const th = startAng + dir * (i / steps) * Math.PI * 2;
                 out.push({ x: cx + rx * Math.cos(th), y: cy + ry * Math.sin(th) });
             }
             return out;
@@ -590,10 +599,36 @@ function getObjectBounds(obj) {
     return null;
 }
 
+function unrotatePoint(px, py, obj) {
+    if (!obj || !obj.rotationDeg) return { x: px, y: py };
+    const b = getObjectBounds(obj);
+    if (!b) return { x: px, y: py };
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    const rad = (-obj.rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const dx = px - cx, dy = py - cy;
+    return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+}
+
+function isPointInPolygon(px, py, pts) {
+    if (!pts || pts.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const xi = pts[i].x, yi = pts[i].y;
+        const xj = pts[j].x, yj = pts[j].y;
+        const intersect = ((yi > py) !== (yj > py)) &&
+            (px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi);
+        if (intersect) inside = !inside;
+    }
+    return inside;
+}
+
 function hitTestObject(obj, px, py) {
     const b = getObjectBounds(obj);
     if (!b) return false;
-    return px >= b.x - 6 && px <= b.x + b.w + 6 && py >= b.y - 6 && py <= b.y + b.h + 6;
+    const p = unrotatePoint(px, py, obj);
+    return p.x >= b.x - 6 && p.x <= b.x + b.w + 6 && p.y >= b.y - 6 && p.y <= b.y + b.h + 6;
 }
 
 function findTopHitObject(px, py) {
@@ -943,8 +978,44 @@ function drawObjectGeometry(c, obj) {
     applyDashPattern(c, obj.type === 'highlighter' ? 'solid' : (obj.strokeStyle || 'solid'), obj.width || 4);
 
     if (obj.type === 'pen' || obj.type === 'highlighter') {
-        drawPolylinePath(c, obj.points);
-        c.stroke();
+        if (obj.type === 'pen' && obj.closed && obj.points?.length >= 3) {
+            const path = new Path2D();
+            path.moveTo(obj.points[0].x, obj.points[0].y);
+            for (let i = 1; i < obj.points.length; i++) path.lineTo(obj.points[i].x, obj.points[i].y);
+            path.closePath();
+
+            const fCol = obj.fillColor || obj.color;
+            const fOp = obj.fillOpacity ?? 0.35;
+            if (fOp > 0.01) {
+                const b = getObjectBounds(obj);
+                c.save();
+                if (obj.fillStyle === 'hatched' && b) {
+                    c.clip(path);
+                    c.fillStyle = hexToRgba(fCol, fOp * 0.22);
+                    c.fillRect(b.x, b.y, b.w, b.h);
+                    c.strokeStyle = hexToRgba(fCol, Math.min(1, fOp * 1.15));
+                    c.lineWidth = Math.max(1.2, (obj.width || 3) * 0.45);
+                    const gap = Math.max(8, (obj.width || 3) * 2.2);
+                    const diag = b.w + b.h;
+                    c.beginPath();
+                    for (let d = -diag; d < diag * 2; d += gap) {
+                        c.moveTo(b.x + d, b.y);
+                        c.lineTo(b.x + d - b.h, b.y + b.h);
+                    }
+                    c.stroke();
+                } else {
+                    c.fillStyle = hexToRgba(fCol, fOp);
+                    c.fill(path);
+                }
+                c.restore();
+            }
+            if ((obj.width || 4) > 0 && (obj.strokeOpacity ?? 1) > 0.01) {
+                c.stroke(path);
+            }
+        } else {
+            drawPolylinePath(c, obj.points);
+            c.stroke();
+        }
     } else if (obj.type === 'line' || obj.type === 'arrow') {
         let tx1, ty1, tx2, ty2;
         if (obj.points && obj.points.length >= 2) {
@@ -1073,6 +1144,17 @@ function applyCanvasShadowEffect(targetCtx, obj) {
     }
 }
 
+function applyObjRotation(targetCtx, obj) {
+    if (!obj || !obj.rotationDeg) return;
+    const b = getObjectBounds(obj);
+    if (!b) return;
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    targetCtx.translate(cx, cy);
+    targetCtx.rotate((obj.rotationDeg * Math.PI) / 180);
+    targetCtx.translate(-cx, -cy);
+}
+
 function drawObject(obj) {
     if (!obj) return;
 
@@ -1083,6 +1165,7 @@ function drawObject(obj) {
 
     if (!needsScratch) {
         ctx.save();
+        applyObjRotation(ctx, obj);
         if (obj.type !== 'text' && eff.type === 'echo') {
             const rad = ((eff.direction ?? -52) * Math.PI) / 180;
             const dist = ((eff.offset ?? 13) / 100) * 24;
@@ -1114,7 +1197,9 @@ function drawObject(obj) {
     sc.setTransform(dpr, 0, 0, dpr, 0, 0);
     sc.clearRect(0, 0, vw, vh);
     sc.globalCompositeOperation = 'source-over';
+    sc.save(); applyObjRotation(sc, obj);
     drawObjectGeometry(sc, obj);
+    sc.restore();
 
     if (fadeDirs.length > 0) {
         const b = getObjectBounds(obj);
@@ -1179,6 +1264,21 @@ function drawSelectionBox(obj) {
     const b = getObjectBounds(obj);
     if (!b) return;
     ctx.save();
+    // Top rotation stalk + handle
+    const rcx = b.x + b.w / 2;
+    const rcy = b.y - 22;
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(rcx, b.y);
+    ctx.lineTo(rcx, rcy);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(rcx, rcy, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
     ctx.strokeStyle = '#2563eb';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
@@ -1559,6 +1659,20 @@ function renderOptionsStrip() {
                 <button type="button" id="btn-front-flip" class="draw-opt-pill"><span>↺ Flip side</span></button>
             </div>
         `;
+        } else if (contextTool === 'fill' || (selObj?.type === 'pen' && selObj.closed)) {
+        const curFillStyle = selObj ? (selObj.fillStyle || 'solid') : fillToolStyle;
+        const curFillCol = selObj ? (selObj.fillColor || selObj.color) : fillToolColor;
+        const curFillOp = Math.round((selObj ? (selObj.fillOpacity ?? 0.35) : fillToolOpacity) * 100);
+        html += `
+            <div class="draw-opt-group">
+                <span class="draw-opt-kicker">FILL</span>
+                <button type="button" class="draw-opt-pill ${curFillStyle === 'solid' ? 'active' : ''}" data-free-fill-style="solid">Solid</button>
+                <button type="button" class="draw-opt-pill ${curFillStyle === 'hatched' ? 'active' : ''}" data-free-fill-style="hatched">Hatched</button>
+                <input id="draw-free-fill-col" class="draw-opt-color" type="color" value="${curFillCol}" title="Fill Color" />
+                <input id="draw-free-fill-op" class="draw-opt-slider" type="range" min="0" max="100" step="5" value="${curFillOp}" title="Fill Opacity" />
+                <span id="draw-free-fill-op-val" class="draw-opt-val">${curFillOp}%</span>
+            </div>
+        `;
     } else if (contextTool === 'pen' || contextTool === 'line' || contextTool === 'arrow') {
         const curStyle = selObj ? (selObj.strokeStyle || 'solid') : strokeStyle;
         html += `
@@ -1804,6 +1918,33 @@ function renderOptionsStrip() {
     });
     optionsStripEl.querySelector('#draw-shape-stroke-op')?.addEventListener('change', () => { if (selObj?.type === 'shape') pushUndoSnapshot(); });
 
+    optionsStripEl.querySelectorAll('[data-free-fill-style]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            fillToolStyle = btn.dataset.freeFillStyle;
+            if (selObj?.type === 'pen' && selObj.closed) {
+                selObj.fillStyle = fillToolStyle;
+                pushUndoSnapshot();
+                redrawAll();
+            }
+            renderOptionsStrip();
+        });
+    });
+
+    optionsStripEl.querySelector('#draw-free-fill-col')?.addEventListener('input', (e) => {
+        fillToolColor = e.target.value;
+        if (selObj?.type === 'pen' && selObj.closed) { selObj.fillColor = fillToolColor; redrawAll(); }
+    });
+    optionsStripEl.querySelector('#draw-free-fill-col')?.addEventListener('change', () => { if (selObj?.type === 'pen') pushUndoSnapshot(); });
+
+    optionsStripEl.querySelector('#draw-free-fill-op')?.addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        fillToolOpacity = pct / 100;
+        const vEl = optionsStripEl.querySelector('#draw-free-fill-op-val');
+        if (vEl) vEl.textContent = `${pct}%`;
+        if (selObj?.type === 'pen' && selObj.closed) { selObj.fillOpacity = fillToolOpacity; redrawAll(); }
+    });
+    optionsStripEl.querySelector('#draw-free-fill-op')?.addEventListener('change', () => { if (selObj?.type === 'pen') pushUndoSnapshot(); });
+
     // Universal Fade & Opacity
     optionsStripEl.querySelector('#btn-toggle-universal-fade')?.addEventListener('click', () => {
         fadePanelOpen = !fadePanelOpen;
@@ -1940,6 +2081,9 @@ function renderToolbar(refreshStrip = true) {
             </button>
             <button type="button" class="draw-tool-btn ${activeTool === 'eraser' ? 'active' : ''}" data-tool="eraser" title="Eraser">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l9.9-9.9c.6-.6 1.5-.6 2.1 0l6 6c.6.6.6 1.5 0 2.1L13 20"/><path d="M6.5 11.5L13 18"/></svg>
+            </button>
+            <button type="button" class="draw-tool-btn ${activeTool === 'fill' ? 'active' : ''}" data-tool="fill" title="Fill Closed Area (Click inside a closed drawing or draw a new area)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M5 2l5 5"/><path d="M20 14c1.2 1.4 2 2.8 2 4a2 2 0 1 1-4 0c0-1.2.8-2.6 2-4z"/></svg>
             </button>
         </div>
 
@@ -2150,13 +2294,26 @@ function attachCanvasEvents() {
                 const sel = objects.find((o) => o.id === selectedObjId);
                 const b = getObjectBounds(sel);
                 if (sel && b) {
+                    const uPos = unrotatePoint(pos.x, pos.y, sel);
+                    const rotX = b.x + b.w / 2;
+                    const rotY = b.y - 22;
+                    if (Math.hypot(uPos.x - rotX, uPos.y - rotY) <= 10) {
+                        interaction = {
+                            kind: 'rotate',
+                            obj: sel,
+                            cx: b.x + b.w / 2,
+                            cy: b.y + b.h / 2,
+                            didMove: false
+                        };
+                        return;
+                    }
                     const corners = [
                         { dir: 'nw', x: b.x, y: b.y },
                         { dir: 'ne', x: b.x + b.w, y: b.y },
                         { dir: 'se', x: b.x + b.w, y: b.y + b.h },
                         { dir: 'sw', x: b.x, y: b.y + b.h }
                     ];
-                    const hitCorner = corners.find((c) => Math.hypot(pos.x - c.x, pos.y - c.y) <= 10);
+                    const hitCorner = corners.find((c) => Math.hypot(uPos.x - c.x, uPos.y - c.y) <= 10);
                     if (hitCorner) {
                         sel.origSize = sel.size;
                         sel.origFontSize = sel.fontSize;
@@ -2165,8 +2322,8 @@ function attachCanvasEvents() {
                             dir: hitCorner.dir,
                             obj: sel,
                             origBounds: { ...b },
-                            startX: pos.x,
-                            startY: pos.y,
+                            startX: uPos.x,
+                            startY: uPos.y,
                             didMove: false
                         };
                         return;
@@ -2189,6 +2346,52 @@ function attachCanvasEvents() {
                     didMove: false
                 };
             }
+            return;
+        }
+
+        // 2b. Fill closed freehand Pen loop or Shape
+        if (activeTool === 'fill') {
+            for (let i = objects.length - 1; i >= 0; i--) {
+                const o = objects[i];
+                const uPos = unrotatePoint(pos.x, pos.y, o);
+                if (o.type === 'pen' && o.points?.length >= 5 && isPointInPolygon(uPos.x, uPos.y, o.points)) {
+                    o.closed = true;
+                    o.fillStyle = fillToolStyle;
+                    o.fillColor = fillToolColor;
+                    o.fillOpacity = fillToolOpacity;
+                    selectedObjId = o.id;
+                    pushUndoSnapshot();
+                    redrawAll();
+                    renderOptionsStrip();
+                    return;
+                }
+                if (o.type === 'shape' && hitTestObject(o, pos.x, pos.y)) {
+                    o.fillStyle = fillToolStyle;
+                    o.fillColor = fillToolColor;
+                    o.fillOpacity = fillToolOpacity;
+                    selectedObjId = o.id;
+                    pushUndoSnapshot();
+                    redrawAll();
+                    renderOptionsStrip();
+                    return;
+                }
+            }
+            // Or drag a brand-new freehand closed filled region
+            activeDraft = {
+                id: `draw_${++objCounter}`,
+                type: 'pen',
+                closed: true,
+                color: activeColor,
+                width: activeWidth,
+                fillStyle: fillToolStyle,
+                fillColor: fillToolColor,
+                fillOpacity: fillToolOpacity,
+                points: [{ x: pos.x, y: pos.y }],
+                opacity: activeOpacity,
+                fadeDirs: [...activeFadeDirs],
+                fadeSpeed: activeFadeSpeed
+            };
+            interaction = { kind: 'draw-poly', shiftSnap: Boolean(e.shiftKey) };
             return;
         }
 
@@ -2305,6 +2508,21 @@ function attachCanvasEvents() {
             moveObject(interaction.obj, dx, dy);
             interaction.lastX = pos.x;
             interaction.lastY = pos.y;
+            redrawAll();
+            } else if (interaction.kind === 'rotate') {
+            interaction.didMove = true;
+            let angDeg = (Math.atan2(pos.y - interaction.cy, pos.x - interaction.cx) * 180) / Math.PI + 90;
+            if (angDeg > 180) angDeg -= 360;
+            if (angDeg < -180) angDeg += 360;
+            if (e.shiftKey) {
+                angDeg = Math.round(angDeg / 22.5) * 22.5;
+            } else {
+                if (Math.abs(angDeg) <= 3) angDeg = 0;
+                else if (Math.abs(angDeg - 90) <= 3) angDeg = 90;
+                else if (Math.abs(angDeg + 90) <= 3) angDeg = -90;
+                else if (Math.abs(Math.abs(angDeg) - 180) <= 3) angDeg = 180;
+            }
+            interaction.obj.rotationDeg = angDeg;
             redrawAll();
         } else if (interaction.kind === 'resize') {
             const dx = pos.x - interaction.startX;
