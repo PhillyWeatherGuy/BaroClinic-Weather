@@ -4,7 +4,9 @@ import {
     fetchManifest,
     loadChunkBitmap,
     purgeAllAppMemory,
-    evictUnusedChunks
+    evictUnusedChunks,
+    stageManifestAndChunks,
+    disposeStagedAssets
 } from './dataLoader.js';
 import {
     getDrawingsSnapshot,
@@ -21,7 +23,8 @@ import {
 } from '../layers/legendOverlay.js';
 import {
     getHighlightSnapshot,
-    loadHighlightSnapshot
+    loadHighlightSnapshot,
+    precomputeHighlightSnapshot
 } from '../layers/highlightOverlay.js';
 import { setBasemapLabelsVisibility } from '../layers/cityOverlay.js';
 import {
@@ -62,9 +65,8 @@ let previewState = {
 
 let transCanvas = null;
 let transCtx = null;
-let transSnapshotBmp = null;
-let transSnapshotSceneId = null;
-let flyMidpointMarker = null;
+let stagedNext = null;
+let stagingAbortCtrl = null;
 
 export function setMovieMapRef(map) {
     mapRef = map;
@@ -359,6 +361,87 @@ function getChunkIndicesForScene(scene, steps) {
     return Array.from(set);
 }
 
+function clearStagedNext() {
+    if (stagingAbortCtrl) {
+        try { stagingAbortCtrl.abort(); } catch (e) {}
+        stagingAbortCtrl = null;
+    }
+    if (stagedNext) {
+        disposeStagedAssets(stagedNext);
+        stagedNext = null;
+    }
+}
+
+function getNeededStepIndices(scene) {
+    if (!scene) return [0];
+    if (!scene.forecastPlay) return [scene.stepIndex ?? 0];
+    const from = scene.fromStepIndex ?? 0;
+    const to = scene.toStepIndex ?? from;
+    const out = [];
+    for (let i = from; i <= to; i++) out.push(i);
+    return out.length > 0 ? out : [0];
+}
+
+function stageNextSceneInBackground(nextScene) {
+    if (!nextScene) {
+        clearStagedNext();
+        return;
+    }
+
+    // Pre-compute Highlight turf.union in background (0ms swap later!)
+    if (nextScene.highlightSnapshot?.keys?.length > 0) {
+        precomputeHighlightSnapshot(nextScene.highlightSnapshot).catch(() => {});
+    }
+
+    const sameAsCurrent =
+        stateManager.activeModel === nextScene.model &&
+        stateManager.activeParam === nextScene.param &&
+        (stateManager.activeModelRun || null) === (nextScene.activeModelRun || null) &&
+        stateManager.manifest;
+
+    if (sameAsCurrent) {
+        const steps = stateManager.globalSteps || [];
+        const chunks = getChunkIndicesForScene(nextScene, steps);
+        const gen = stateManager.loadGeneration;
+        chunks.forEach((cIdx) => {
+            if (!stateManager.loadedChunkBitmaps[cIdx]) {
+                loadChunkBitmap(cIdx, gen).then((bmp) => {
+                    if (gen === stateManager.loadGeneration) {
+                        getShaderLayer()?.preloadChunkTexture?.(cIdx, bmp);
+                    }
+                }).catch(() => {});
+            }
+        });
+        return;
+    }
+
+    if (stagedNext && stagedNext.sceneId === nextScene.id) return;
+
+    clearStagedNext();
+    stagingAbortCtrl = new AbortController();
+    const signal = stagingAbortCtrl.signal;
+    const needed = getNeededStepIndices(nextScene);
+
+    stageManifestAndChunks(nextScene.runObj, nextScene.model, nextScene.param, needed, signal)
+        .then((res) => {
+            if (!res || signal.aborted) {
+                disposeStagedAssets(res);
+                return;
+            }
+            stagedNext = { ...res, sceneId: nextScene.id };
+        })
+        .catch(() => {});
+}
+
+function scenesDifferVisually(a, b) {
+    if (!a || !b) return false;
+    if (a.model !== b.model || a.param !== b.param || (a.activeModelRun || null) !== (b.activeModelRun || null)) return true;
+    if (a.basemapPreset !== b.basemapPreset || a.theme !== b.theme) return true;
+    if (JSON.stringify(a.basemapOverrides || null) !== JSON.stringify(b.basemapOverrides || null)) return true;
+    if (JSON.stringify(a.highlightSnapshot || null) !== JSON.stringify(b.highlightSnapshot || null)) return true;
+    return false;
+}
+
 export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
     if (!scene || isRestoring) return;
     isRestoring = true;
@@ -380,12 +463,18 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             }
         }
 
-        // 2. Basemap Preset, Overrides & Highlight Cutout
+        // 2. Basemap Preset, Overrides & City Labels (await style load if style changed)
         if (scene.basemapOverrides) {
             stateManager.basemapOverrides = JSON.parse(JSON.stringify(scene.basemapOverrides));
         }
         if (scene.basemapPreset && stateManager.activeBasemapPreset !== scene.basemapPreset) {
             stateManager.activeBasemapPreset = scene.basemapPreset;
+            const styleDone = new Promise((res) => {
+                let done = false;
+                const finish = () => { if (!done) { done = true; res(); } };
+                mapRef?.once?.('style.load', finish);
+                setTimeout(finish, 1400);
+            });
             if (scene.basemapPreset === 'satellite') {
                 updateBasemapStyle('./config/map_style_satellite.json', true);
             } else if (scene.basemapPreset === 'street') {
@@ -396,6 +485,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
                     : (scene.paramConfig?.map_style_light || './config/style_default.json');
                 updateBasemapStyle(defUrl, true);
             }
+            await styleDone;
         }
         try {
             if (mapRef) setBasemapLabelsVisibility(mapRef, scene.mode === 'radar');
@@ -414,7 +504,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             mapRef.jumpTo(scene.camera);
         }
 
-        // 4. Model / Run / Parameter with Rolling Chunk Eviction!
+        // 4. Model / Run / Parameter (uses Pre-Staged Next Scene cache when available = <5ms!)
         const sameManifest =
             stateManager.activeModel === scene.model &&
             stateManager.activeParam === scene.param &&
@@ -434,15 +524,31 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             stateManager.currentDate = scene.currentDate || null;
             stateManager.currentCycle = scene.currentCycle || null;
 
-            await fetchManifest(stateManager.activeRunObj, stateManager.activeModel, stateManager.activeParam);
-            if (thisGen !== stateManager.loadGeneration) return;
+            const useStaged = stagedNext &&
+                stagedNext.model === scene.model &&
+                stagedNext.param === scene.param &&
+                (stagedNext.activeModelRun || null) === (scene.activeModelRun || null);
+
+            if (useStaged) {
+                stateManager.manifest = stagedNext.manifest;
+                stateManager.globalSteps = stagedNext.globalSteps;
+                stateManager.initTime = stagedNext.manifest.init_time || stagedNext.manifest.run_time || stagedNext.manifest.time;
+                for (const cKey of Object.keys(stagedNext.bitmaps || {})) {
+                    stateManager.loadedChunkBitmaps[cKey] = stagedNext.bitmaps[cKey];
+                    if (stagedNext.rawBytes?.[cKey]) stateManager.chunkPixelData[cKey] = stagedNext.rawBytes[cKey];
+                }
+                stagedNext = null; // Ownership transferred to stateManager; don't dispose!
+            } else {
+                await fetchManifest(stateManager.activeRunObj, stateManager.activeModel, stateManager.activeParam);
+                if (thisGen !== stateManager.loadGeneration) return;
+            }
 
             initLayer(scene.shader);
             syncModelRunDropdown();
             syncTimelineWithManifest();
         }
 
-        // Compute chunks strictly needed for THIS scene (+ next scene if same manifest)
+        // Rolling chunk eviction (only keep chunks for THIS scene + next scene if same manifest)
         const steps = stateManager.globalSteps || [];
         const neededNow = getChunkIndicesForScene(scene, steps);
         const sameNextManifest = nextScene &&
@@ -471,18 +577,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         await renderFrame(clampedStep);
         updateSliderTrackAndBounds();
 
-        // Silently pre-fetch remaining chunks in current scene + next scene's first chunk (capped!)
-        for (const cIdx of keepSet) {
-            if (gen !== stateManager.loadGeneration) break;
-            if (!stateManager.loadedChunkBitmaps[cIdx]) {
-                loadChunkBitmap(cIdx, gen).then((b) => {
-                    const layer = getShaderLayer();
-                    if (layer && gen === stateManager.loadGeneration) layer.preloadChunkTexture(cIdx, b);
-                }).catch(() => {});
-            }
-        }
-
-        // 5. Highlight, Legend & Drawings
+        // 5. Highlight, Legend & Drawings (forPlayback keeps future drawings hidden until t=0!)
         if (scene.highlightSnapshot) {
             await loadHighlightSnapshot(scene.highlightSnapshot);
         }
@@ -490,7 +585,15 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             loadLegendSnapshot(scene.legendSnapshot);
         }
         updateLegendOverlay();
-        loadDrawingsSnapshot(scene.drawings || []);
+
+        if (opts.forPlayback) {
+            setDrawPlaybackState(true, 0, scene.drawings || []);
+        } else {
+            loadDrawingsSnapshot(scene.drawings || []);
+        }
+
+        // 6. Quietly pre-stage the NEXT scene in the background while THIS scene plays!
+        stageNextSceneInBackground(nextScene);
     } finally {
         isRestoring = false;
     }
@@ -743,7 +846,8 @@ export async function startScenePreview(scene) {
     stopMoviePlayback(false);
 
     const idx = scenes.findIndex((s) => s.id === scene.id);
-    await restoreSceneToMap(scene, scenes[idx + 1] || null);
+    await restoreSceneToMap(scene, scenes[idx + 1] || null, { forPlayback: true });
+    await new Promise((r) => requestAnimationFrame(r));
 
     previewState.active = true;
     previewState.mode = 'scene';
@@ -969,6 +1073,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 prevScene.model === scene.model &&
                 prevScene.param === scene.param &&
                 (prevScene.activeModelRun || null) === (scene.activeModelRun || null);
+            const needsVisualCrossfade = scenesDifferVisually(prevScene, scene);
 
             const prevEndStep = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
             const nextStartStep = scene.forecastPlay ? (scene.fromStepIndex ?? scene.stepIndex ?? 0) : (scene.stepIndex ?? 0);
@@ -995,8 +1100,8 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
 
             let dataSwitched = false;
             if (tr.type !== 'fly' && tr.type !== 'panplay') {
-                await restoreSceneToMap(scene, nextScene);
-            } else if (tr.type === 'panplay' && sameData) {
+                await restoreSceneToMap(scene, nextScene, { forPlayback: true });
+            } else if (tr.type === 'panplay' && !needsVisualCrossfade) {
                 setDrawPlaybackState(false, 0, []);
             }
 
@@ -1051,13 +1156,13 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
                         }
 
-                        // Mid-flight data switch: hold old weather snapshot until new model/param is 100% ready, then dissolve
-                        if ((!sameData || tr.type === 'fly') && p >= 0.45 && !dataSwitched) {
+                        // Mid-flight visual switch (handles model/param, basemap, borders, city labels, callouts & highlight!)
+                        if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !dataSwitched) {
                             dataSwitched = true;
                             captureTransitionSnapshot();
                             renderTransitionVisual('fade', 0);
                             setDrawPlaybackState(false, 0, []);
-                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true }).then(() => {
+                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true }).then(() => {
                                 switchReady = true;
                                 fadeCrossStart = performance.now();
                             }).catch(() => {
@@ -1067,7 +1172,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                         }
 
                         if (switchReady && fadeCrossStart > 0) {
-                            const cf = Math.min(1, (now - fadeCrossStart) / 320);
+                            const cf = Math.min(1, (now - fadeCrossStart) / 420);
                             renderTransitionVisual('fade', cf);
                         }
                     } else {
@@ -1075,7 +1180,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     }
 
                     const waitSwitchDone = switchPromise ? switchReady : true;
-                    const crossDone = (!switchReady || fadeCrossStart === 0) ? true : ((now - fadeCrossStart) >= 320);
+                    const crossDone = (!switchReady || fadeCrossStart === 0) ? true : ((now - fadeCrossStart) >= 420);
 
                     if (p < 1 || !waitSwitchDone || !crossDone) {
                         previewState.rafId = requestAnimationFrame(trTick);
@@ -1087,11 +1192,11 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 previewState.rafId = requestAnimationFrame(trTick);
             });
 
-            if (tr.type === 'panplay' && sameData) {
-                await restoreSceneToMap(scene, nextScene, { skipCamera: true });
+            if (tr.type === 'panplay' && !needsVisualCrossfade) {
+                await restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true });
             }
         } else {
-            await restoreSceneToMap(scene, nextScene);
+            await restoreSceneToMap(scene, nextScene, { forPlayback: true });
         }
 
         // Wait one painted frame so Scene weather + contours are 100% visible before animations start
