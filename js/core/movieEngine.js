@@ -1496,6 +1496,16 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
         }
 
         expCtx.drawImage(mapCvs, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+        // 1.5. Highlight Drop Shadow & Crisp Perimeter Border
+        redrawHighlightShadow();
+        const shadowCvs = getHighlightShadowCanvasElement();
+        if (shadowCvs && shadowCvs.style.display !== 'none' && shadowCvs.width > 0 && shadowCvs.height > 0) {
+            const ssx = (sx / mapCvs.width) * shadowCvs.width;
+            const ssy = (sy / mapCvs.height) * shadowCvs.height;
+            const ssw = (sw / mapCvs.width) * shadowCvs.width;
+            const ssh = (sh / mapCvs.height) * shadowCvs.height;
+            expCtx.drawImage(shadowCvs, ssx, ssy, ssw, ssh, 0, 0, targetW, targetH);
         }
 
         // 2. City Labels & Weather Callouts DOM Markers (below draw-canvas, matching Present mode)
