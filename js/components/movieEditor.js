@@ -27,6 +27,8 @@ import {
     advanceMovieIfWaiting,
     isWaitingForSpaceToContinue,
     getDefaultFlyMidpoint,
+    buildCameraPathSampler,
+    getSceneCameraAnim,
     startPresentation,
     stopPresentation,
     isPresenting,
@@ -79,6 +81,511 @@ let dragCardFromIdx = null;
 let dragDrawRowFromIdx = null;
 let flyRouteMarker = null;
 let flyRouteCanvas = null;
+
+// Camera Motion Editor state
+let camEditorOpen = false;
+let camEditorSceneId = null;
+let camDraftAnim = null;
+let camOrigSnapshot = null;
+let camSelectedWpIdx = 0;
+let camClickToAdd = false;
+let driftPathCanvas = null;
+let driftMarkers = [];
+let camZoomListener = null;
+let camMapClickListener = null;
+let camMapMoveListener = null;
+
+function clearDriftPathVisualization() {
+    driftMarkers.forEach((m) => m.remove());
+    driftMarkers = [];
+    if (driftPathCanvas) {
+        driftPathCanvas.style.display = 'none';
+        const c = driftPathCanvas.getContext('2d');
+        c?.clearRect(0, 0, driftPathCanvas.width, driftPathCanvas.height);
+    }
+    if (mapRef) {
+        if (camZoomListener) { mapRef.off('zoom', camZoomListener); camZoomListener = null; }
+        if (camMapClickListener) { mapRef.off('click', camMapClickListener); camMapClickListener = null; }
+        if (camMapMoveListener) { mapRef.off('move', camMapMoveListener); camMapMoveListener = null; }
+        mapRef.getCanvas().style.cursor = '';
+    }
+}
+
+function drawDriftPathCanvasOnly() {
+    if (!camEditorOpen || !camDraftAnim?.driftEnabled || !mapRef) return;
+    if (!driftPathCanvas) {
+        driftPathCanvas = document.createElement('canvas');
+        driftPathCanvas.id = 'movie-drift-path-canvas';
+        driftPathCanvas.className = 'movie-fly-route-canvas';
+        document.body.appendChild(driftPathCanvas);
+    }
+
+    const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    const w = Math.round(window.innerWidth / z);
+    const h = Math.round(window.innerHeight / z);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    if (driftPathCanvas.width !== w * dpr || driftPathCanvas.height !== h * dpr) {
+        driftPathCanvas.width = w * dpr;
+        driftPathCanvas.height = h * dpr;
+    }
+
+    const rc = driftPathCanvas.getContext('2d');
+    rc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rc.clearRect(0, 0, w, h);
+
+    const wps = camDraftAnim.waypoints || [];
+    if (wps.length < 2) {
+        driftPathCanvas.style.display = 'none';
+        return;
+    }
+
+    const sampler = buildCameraPathSampler(wps, camDraftAnim.driftPath !== 'rigid');
+    const pts = sampler ? sampler.lngLatSamples : wps.map((p) => [p.lng, p.lat]);
+    if (pts.length < 2) return;
+
+    driftPathCanvas.style.display = 'block';
+    rc.save();
+    rc.strokeStyle = '#38bdf8';
+    rc.lineWidth = 2.5;
+    rc.setLineDash([7, 6]);
+    rc.beginPath();
+    pts.forEach((ll, idx) => {
+        const px = mapRef.project(ll);
+        if (idx === 0) rc.moveTo(px.x, px.y);
+        else rc.lineTo(px.x, px.y);
+    });
+    rc.stroke();
+
+    // End arrowhead
+    const pPrev = mapRef.project(pts[Math.max(0, pts.length - 2)]);
+    const pEnd = mapRef.project(pts[pts.length - 1]);
+    const ang = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
+    rc.setLineDash([]);
+    rc.fillStyle = '#38bdf8';
+    rc.beginPath();
+    rc.moveTo(pEnd.x, pEnd.y);
+    rc.lineTo(pEnd.x - 11 * Math.cos(ang - Math.PI / 6), pEnd.y - 11 * Math.sin(ang - Math.PI / 6));
+    rc.lineTo(pEnd.x - 11 * Math.cos(ang + Math.PI / 6), pEnd.y - 11 * Math.sin(ang + Math.PI / 6));
+    rc.closePath();
+    rc.fill();
+    rc.restore();
+}
+
+function syncDriftMarkersAndPath() {
+    driftMarkers.forEach((m) => m.remove());
+    driftMarkers = [];
+    if (!camEditorOpen || !camDraftAnim?.driftEnabled || !mapRef) {
+        if (driftPathCanvas) driftPathCanvas.style.display = 'none';
+        return;
+    }
+
+    const wps = camDraftAnim.waypoints || [];
+    wps.forEach((wp, idx) => {
+        const el = document.createElement('div');
+        el.className = `mv-drift-pt-handle ${idx === camSelectedWpIdx ? 'is-active' : ''}`;
+        el.textContent = String(idx + 1);
+        el.title = `Point ${idx + 1} (Drag to move)`;
+
+        el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            camSelectedWpIdx = idx;
+            if (camDraftAnim.pushEnabled) {
+                mapRef.jumpTo({ center: [wp.lng, wp.lat], zoom: wp.zoom });
+            }
+            syncDriftMarkersAndPath();
+            renderCameraMotionEditor();
+        });
+
+        const marker = new maplibregl.Marker({ element: el, draggable: true })
+            .setLngLat([wp.lng, wp.lat])
+            .addTo(mapRef);
+
+        marker.on('dragstart', () => {
+            camSelectedWpIdx = idx;
+        });
+        marker.on('drag', () => {
+            const ll = marker.getLngLat();
+            wp.lng = ll.lng;
+            wp.lat = ll.lat;
+            drawDriftPathCanvasOnly();
+        });
+        marker.on('dragend', () => {
+            const ll = marker.getLngLat();
+            wp.lng = ll.lng;
+            wp.lat = ll.lat;
+            syncDriftMarkersAndPath();
+            renderCameraMotionEditor();
+        });
+
+        driftMarkers.push(marker);
+    });
+
+    drawDriftPathCanvasOnly();
+}
+
+function ensureDefaultWaypointsForDraft(scene) {
+    if (!camDraftAnim.waypoints) camDraftAnim.waypoints = [];
+    const base = scene.camera || { center: [-96.5, 38.5], zoom: 3.8 };
+    if (camDraftAnim.waypoints.length === 0) {
+        const spanDeg = 45 / Math.pow(2, Math.max(0, base.zoom - 2));
+        camDraftAnim.waypoints.push(
+            { lng: base.center[0], lat: base.center[1], zoom: base.zoom },
+            { lng: base.center[0] + spanDeg * 0.18, lat: base.center[1], zoom: base.zoom }
+        );
+    } else if (camDraftAnim.waypoints.length === 1) {
+        const p0 = camDraftAnim.waypoints[0];
+        const spanDeg = 45 / Math.pow(2, Math.max(0, (p0.zoom || base.zoom) - 2));
+        camDraftAnim.waypoints.push({ lng: p0.lng + spanDeg * 0.18, lat: p0.lat, zoom: p0.zoom || base.zoom });
+    }
+    camDraftAnim.waypoints.forEach((w) => {
+        if (!Number.isFinite(w.zoom)) w.zoom = base.zoom;
+    });
+}
+
+function openCameraMotionEditor(scene, toggleKind = null) {
+    if (!scene || !mapRef) return;
+    clearFlyRouteVisualization();
+
+    camEditorOpen = true;
+    camEditorSceneId = scene.id;
+    camOrigSnapshot = {
+        camera: JSON.parse(JSON.stringify(scene.camera)),
+        cameraMotion: scene.cameraMotion,
+        cameraAnim: JSON.parse(JSON.stringify(getSceneCameraAnim(scene)))
+    };
+    camDraftAnim = JSON.parse(JSON.stringify(getSceneCameraAnim(scene)));
+
+    if (toggleKind === 'push') {
+        camDraftAnim.pushEnabled = true;
+        if (!Number.isFinite(camDraftAnim.endZoom) || camDraftAnim.endZoom === scene.camera.zoom) {
+            camDraftAnim.endZoom = scene.camera.zoom + 0.8;
+        }
+    } else if (toggleKind === 'drift') {
+        camDraftAnim.driftEnabled = true;
+        ensureDefaultWaypointsForDraft(scene);
+    }
+
+    camSelectedWpIdx = 0;
+    camClickToAdd = false;
+
+    const wsGrid = panelEl?.querySelector('.mv-workspace-grid');
+    const camHost = panelEl?.querySelector('#mv-cam-editor-host');
+    if (wsGrid) wsGrid.style.display = 'none';
+    if (camHost) camHost.style.display = 'flex';
+
+    bindCameraEditorMapListeners(scene);
+    renderCameraMotionEditor();
+}
+
+function bindCameraEditorMapListeners(scene) {
+    clearDriftPathVisualization();
+    if (!mapRef || !camEditorOpen) return;
+
+    if (camDraftAnim.driftEnabled) {
+        syncDriftMarkersAndPath();
+        camMapMoveListener = () => drawDriftPathCanvasOnly();
+        mapRef.on('move', camMapMoveListener);
+
+        camMapClickListener = (e) => {
+            if (!camEditorOpen || !camClickToAdd || !camDraftAnim?.driftEnabled) return;
+            const wp = {
+                lng: e.lngLat.lng,
+                lat: e.lngLat.lat,
+                zoom: mapRef.getZoom()
+            };
+            camDraftAnim.waypoints.push(wp);
+            camSelectedWpIdx = camDraftAnim.waypoints.length - 1;
+            syncDriftMarkersAndPath();
+            renderCameraMotionEditor();
+        };
+        mapRef.on('click', camMapClickListener);
+        mapRef.getCanvas().style.cursor = camClickToAdd ? 'crosshair' : '';
+    } else if (camDraftAnim.pushEnabled) {
+        mapRef.jumpTo({
+            center: scene.camera.center,
+            zoom: Number.isFinite(camDraftAnim.endZoom) ? camDraftAnim.endZoom : scene.camera.zoom,
+            bearing: scene.camera.bearing,
+            pitch: scene.camera.pitch
+        });
+        camZoomListener = () => {
+            if (!camEditorOpen || !camDraftAnim.pushEnabled || camDraftAnim.driftEnabled) return;
+            camDraftAnim.endZoom = mapRef.getZoom();
+            const readout = panelEl?.querySelector('#mv-cam-zoom-readout');
+            if (readout) {
+                readout.textContent = `${scene.camera.zoom.toFixed(2)}x → ${camDraftAnim.endZoom.toFixed(2)}x`;
+            }
+        };
+        mapRef.on('zoom', camZoomListener);
+    }
+}
+
+function closeCameraMotionEditor(commit = false) {
+    if (!camEditorOpen) return;
+    const scene = getScenes().find((s) => s.id === camEditorSceneId);
+
+    clearDriftPathVisualization();
+    camEditorOpen = false;
+
+    if (scene && commit && camDraftAnim) {
+        scene.cameraAnim = JSON.parse(JSON.stringify(camDraftAnim));
+        if (camDraftAnim.pushEnabled && camDraftAnim.driftEnabled) scene.cameraMotion = 'both';
+        else if (camDraftAnim.pushEnabled) scene.cameraMotion = 'push';
+        else if (camDraftAnim.driftEnabled) scene.cameraMotion = 'drift';
+        else scene.cameraMotion = 'still';
+
+        if (camDraftAnim.driftEnabled && camDraftAnim.waypoints?.length >= 1) {
+            scene.camera.center = [camDraftAnim.waypoints[0].lng, camDraftAnim.waypoints[0].lat];
+            if (camDraftAnim.pushEnabled && Number.isFinite(camDraftAnim.waypoints[0].zoom)) {
+                scene.camera.zoom = camDraftAnim.waypoints[0].zoom;
+            }
+        }
+    } else if (scene && !commit && camOrigSnapshot) {
+        scene.camera = camOrigSnapshot.camera;
+        scene.cameraMotion = camOrigSnapshot.cameraMotion;
+        scene.cameraAnim = camOrigSnapshot.cameraAnim;
+    }
+
+    if (scene && mapRef && scene.camera) {
+        mapRef.jumpTo(scene.camera);
+    }
+
+    camDraftAnim = null;
+    camOrigSnapshot = null;
+    camEditorSceneId = null;
+    camClickToAdd = false;
+
+    const wsGrid = panelEl?.querySelector('.mv-workspace-grid');
+    const camHost = panelEl?.querySelector('#mv-cam-editor-host');
+    if (camHost) { camHost.style.display = 'none'; camHost.innerHTML = ''; }
+    if (wsGrid) wsGrid.style.display = 'grid';
+
+    renderAll();
+}
+
+function renderCameraMotionEditor() {
+    const camHost = panelEl?.querySelector('#mv-cam-editor-host');
+    const scene = getScenes().find((s) => s.id === camEditorSceneId);
+    if (!camHost || !scene || !camDraftAnim) return;
+
+    const pushOn = camDraftAnim.pushEnabled;
+    const driftOn = camDraftAnim.driftEnabled;
+    const bothOn = pushOn && driftOn;
+
+    const modeTitle = bothOn
+        ? 'Camera Path & Zoom'
+        : (driftOn ? 'Camera Drift Path' : (pushOn ? 'Camera Zoom (Push-in / Out)' : 'Camera Still'));
+
+    const speedMode = driftOn ? camDraftAnim.driftCurve : camDraftAnim.pushCurve;
+    const speedExp = driftOn ? camDraftAnim.driftExp : camDraftAnim.pushExp;
+
+    let bodyHtml = '';
+    if (!pushOn && !driftOn) {
+        bodyHtml = `<div class="mv-cam-empty">Select <b>Push-in</b>, <b>Drift</b>, or <b>both</b> above to animate the camera for this scene.</div>`;
+    } else if (pushOn && !driftOn) {
+        const endZ = Number.isFinite(camDraftAnim.endZoom) ? camDraftAnim.endZoom : scene.camera.zoom;
+        bodyHtml = `
+            <div class="mv-cam-cols">
+                <div class="mv-cam-col">
+                    <div class="mv-cam-prompt">Zoom the map to your desired end point (zoom in or out).</div>
+                    <div class="mv-cam-zoom-box">
+                        <span class="mv-form-label">Range</span>
+                        <span id="mv-cam-zoom-readout" class="mv-cam-zoom-readout">${scene.camera.zoom.toFixed(2)}x → ${endZ.toFixed(2)}x</span>
+                        <button type="button" id="btn-cam-reset-zoom" class="mv-secondary-btn" style="padding:0 10px;">Reset to Start</button>
+                    </div>
+                </div>
+                <div class="mv-cam-col">
+                    <div class="mv-form-row">
+                        <span class="mv-form-label">Speed</span>
+                        <div class="mv-seg-group">
+                            ${[
+                                { id: 'linear', label: 'Linear' },
+                                { id: 'exponential', label: 'Exponential' },
+                                { id: 'variable', label: 'Variable' }
+                            ].map((c) => `<button type="button" class="mv-seg-btn ${speedMode === c.id ? 'active' : ''}" data-cam-speed="${c.id}">${c.label}</button>`).join('')}
+                        </div>
+                    </div>
+                    ${speedMode === 'exponential' ? `
+                        <div class="mv-form-row">
+                            <span class="mv-form-label">Exponent</span>
+                            <input id="mv-cam-exp-slider" class="basemap-range-slider" type="range" min="0.2" max="5.0" step="0.1" value="${speedExp}" />
+                            <span id="mv-cam-exp-val" class="mv-val-readout">${Number(speedExp).toFixed(1)}</span>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    } else {
+        const wps = camDraftAnim.waypoints || [];
+        const selWp = wps[camSelectedWpIdx] || wps[0];
+        bodyHtml = `
+            <div class="mv-cam-cols">
+                <div class="mv-cam-col">
+                    <div class="mv-cam-prompt">
+                        ${bothOn
+                            ? 'Pan & zoom the map, then click <b>+ Add Point</b> (or click a point to set its zoom).'
+                            : 'Drag the numbered points on the map or click <b>+ Add Point</b> to build your path.'}
+                    </div>
+                    <div class="mv-cam-wp-toolbar">
+                        <button type="button" id="btn-cam-add-wp" class="mv-top-btn">+ Add Point</button>
+                        <button type="button" id="btn-cam-click-add" class="mv-top-btn ${camClickToAdd ? 'is-active-pill' : ''}">Click Map: ${camClickToAdd ? 'ON' : 'OFF'}</button>
+                        ${bothOn && selWp ? `<button type="button" id="btn-cam-update-wp" class="mv-top-btn">Set #${camSelectedWpIdx + 1} to Map</button>` : ''}
+                    </div>
+                    <div class="mv-cam-wp-list">
+                        ${wps.map((wp, idx) => `
+                            <div class="mv-cam-wp-chip ${idx === camSelectedWpIdx ? 'active' : ''}" data-wp-idx="${idx}">
+                                <span>#${idx + 1}${bothOn ? ` · z${wp.zoom.toFixed(1)}` : ''}</span>
+                                ${wps.length > 2 ? `<button type="button" class="mv-cam-wp-del" data-wp-del="${idx}" title="Remove point">×</button>` : ''}
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+                <div class="mv-cam-col">
+                    <div class="mv-form-row">
+                        <span class="mv-form-label">Path</span>
+                        <div class="mv-seg-group">
+                            <button type="button" class="mv-seg-btn ${camDraftAnim.driftPath !== 'rigid' ? 'active' : ''}" data-cam-path="smooth">Smooth</button>
+                            <button type="button" class="mv-seg-btn ${camDraftAnim.driftPath === 'rigid' ? 'active' : ''}" data-cam-path="rigid">Rigid</button>
+                        </div>
+                    </div>
+                    <div class="mv-form-row">
+                        <span class="mv-form-label">Speed</span>
+                        <div class="mv-seg-group">
+                            ${[
+                                { id: 'linear', label: 'Linear' },
+                                { id: 'exponential', label: 'Exponential' },
+                                { id: 'dynamic', label: 'Dynamic' }
+                            ].map((c) => `<button type="button" class="mv-seg-btn ${speedMode === c.id ? 'active' : ''}" data-cam-speed="${c.id}">${c.label}</button>`).join('')}
+                        </div>
+                    </div>
+                    ${speedMode === 'exponential' ? `
+                        <div class="mv-form-row">
+                            <span class="mv-form-label">Exponent</span>
+                            <input id="mv-cam-exp-slider" class="basemap-range-slider" type="range" min="0.2" max="5.0" step="0.1" value="${speedExp}" />
+                            <span id="mv-cam-exp-val" class="mv-val-readout">${Number(speedExp).toFixed(1)}</span>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }
+
+    camHost.innerHTML = `
+        <div class="mv-cam-header">
+            <div class="mv-cam-header-left">
+                <span class="mv-cam-title">${modeTitle}</span>
+                <div class="mv-cam-mode-pills">
+                    <button type="button" class="mv-cam-toggle-pill ${pushOn ? 'active' : ''}" data-cam-toggle="push">Push-in</button>
+                    <button type="button" class="mv-cam-toggle-pill ${driftOn ? 'active' : ''}" data-cam-toggle="drift">Drift</button>
+                </div>
+            </div>
+            <div class="mv-cam-header-actions">
+                <button type="button" id="btn-cam-cancel" class="le-cancel-btn">Cancel</button>
+                <button type="button" id="btn-cam-done" class="mv-present-btn">Done</button>
+            </div>
+        </div>
+        <div class="mv-cam-body">${bodyHtml}</div>
+    `;
+
+    camHost.querySelector('#btn-cam-cancel')?.addEventListener('click', () => closeCameraMotionEditor(false));
+    camHost.querySelector('#btn-cam-done')?.addEventListener('click', () => closeCameraMotionEditor(true));
+
+    camHost.querySelectorAll('[data-cam-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const kind = btn.dataset.camToggle;
+            if (kind === 'push') {
+                camDraftAnim.pushEnabled = !camDraftAnim.pushEnabled;
+                if (camDraftAnim.pushEnabled && !Number.isFinite(camDraftAnim.endZoom)) {
+                    camDraftAnim.endZoom = scene.camera.zoom + 0.8;
+                }
+            } else {
+                camDraftAnim.driftEnabled = !camDraftAnim.driftEnabled;
+                if (camDraftAnim.driftEnabled) ensureDefaultWaypointsForDraft(scene);
+            }
+            bindCameraEditorMapListeners(scene);
+            renderCameraMotionEditor();
+        });
+    });
+
+    camHost.querySelector('#btn-cam-reset-zoom')?.addEventListener('click', () => {
+        camDraftAnim.endZoom = scene.camera.zoom;
+        mapRef?.jumpTo(scene.camera);
+        renderCameraMotionEditor();
+    });
+
+    camHost.querySelector('#btn-cam-add-wp')?.addEventListener('click', () => {
+        if (!mapRef) return;
+        const c = mapRef.getCenter();
+        camDraftAnim.waypoints.push({ lng: c.lng, lat: c.lat, zoom: mapRef.getZoom() });
+        camSelectedWpIdx = camDraftAnim.waypoints.length - 1;
+        syncDriftMarkersAndPath();
+        renderCameraMotionEditor();
+    });
+
+    camHost.querySelector('#btn-cam-click-add')?.addEventListener('click', () => {
+        camClickToAdd = !camClickToAdd;
+        if (mapRef) mapRef.getCanvas().style.cursor = camClickToAdd ? 'crosshair' : '';
+        renderCameraMotionEditor();
+    });
+
+    camHost.querySelector('#btn-cam-update-wp')?.addEventListener('click', () => {
+        if (!mapRef || !camDraftAnim.waypoints[camSelectedWpIdx]) return;
+        const c = mapRef.getCenter();
+        camDraftAnim.waypoints[camSelectedWpIdx] = { lng: c.lng, lat: c.lat, zoom: mapRef.getZoom() };
+        syncDriftMarkersAndPath();
+        renderCameraMotionEditor();
+    });
+
+    camHost.querySelectorAll('[data-wp-idx]').forEach((chip) => {
+        chip.addEventListener('click', (e) => {
+            if (e.target.closest('[data-wp-del]')) return;
+            const idx = parseInt(chip.dataset.wpIdx, 10);
+            camSelectedWpIdx = idx;
+            const wp = camDraftAnim.waypoints[idx];
+            if (wp && mapRef) {
+                mapRef.jumpTo({ center: [wp.lng, wp.lat], zoom: bothOn ? wp.zoom : mapRef.getZoom() });
+            }
+            syncDriftMarkersAndPath();
+            renderCameraMotionEditor();
+        });
+    });
+
+    camHost.querySelectorAll('[data-wp-del]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(btn.dataset.wpDel, 10);
+            if (camDraftAnim.waypoints.length <= 2) return;
+            camDraftAnim.waypoints.splice(idx, 1);
+            camSelectedWpIdx = Math.max(0, Math.min(camDraftAnim.waypoints.length - 1, camSelectedWpIdx));
+            syncDriftMarkersAndPath();
+            renderCameraMotionEditor();
+        });
+    });
+
+    camHost.querySelectorAll('[data-cam-path]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            camDraftAnim.driftPath = btn.dataset.camPath;
+            drawDriftPathCanvasOnly();
+            renderCameraMotionEditor();
+        });
+    });
+
+    camHost.querySelectorAll('[data-cam-speed]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if (driftOn) camDraftAnim.driftCurve = btn.dataset.camSpeed;
+            else camDraftAnim.pushCurve = btn.dataset.camSpeed;
+            renderCameraMotionEditor();
+        });
+    });
+
+    camHost.querySelector('#mv-cam-exp-slider')?.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (driftOn) camDraftAnim.driftExp = val;
+        else camDraftAnim.pushExp = val;
+        const vEl = camHost.querySelector('#mv-cam-exp-val');
+        if (vEl) vEl.textContent = val.toFixed(1);
+    });
+}
 
 function clearFlyRouteVisualization() {
     if (flyRouteMarker) {
@@ -213,6 +720,7 @@ export function toggleMovieMode(force = null) {
     if (isOpen) {
         renderAll();
     } else {
+        closeCameraMotionEditor(false);
         stopMoviePlayback();
         clearFlyRouteVisualization();
         hideCardContextMenu();
@@ -690,11 +1198,15 @@ function renderInspector() {
             <div class="mv-form-row">
                 <span class="mv-form-label">Camera</span>
                 <div class="mv-seg-group">
-                    ${[
-                        { id: 'still', label: 'Still' },
-                        { id: 'push', label: 'Push-in' },
-                        { id: 'drift', label: 'Drift' }
-                    ].map((c) => `<button type="button" class="mv-seg-btn ${scene.cameraMotion === c.id ? 'active' : ''}" data-cam="${c.id}">${c.label}</button>`).join('')}
+                    ${(() => {
+                        const ca = getSceneCameraAnim(scene);
+                        const isStill = !ca.pushEnabled && !ca.driftEnabled;
+                        return `
+                            <button type="button" class="mv-seg-btn ${isStill ? 'active' : ''}" data-cam="still">Still</button>
+                            <button type="button" class="mv-seg-btn ${ca.pushEnabled ? 'active' : ''}" data-cam="push">Push-in</button>
+                            <button type="button" class="mv-seg-btn ${ca.driftEnabled ? 'active' : ''}" data-cam="drift">Drift</button>
+                        `;
+                    })()}
                 </div>
             </div>
 
@@ -739,7 +1251,17 @@ function renderInspector() {
             if (v >= 1 && v <= 15) scene.forecastFps = v;
         });
         bodyHost.querySelectorAll('[data-cam]').forEach((b) => {
-            b.addEventListener('click', () => updateSceneProp(scene.id, { cameraMotion: b.dataset.cam }));
+            b.addEventListener('click', () => {
+                const mode = b.dataset.cam;
+                if (mode === 'still') {
+                    const ca = getSceneCameraAnim(scene);
+                    ca.pushEnabled = false;
+                    ca.driftEnabled = false;
+                    updateSceneProp(scene.id, { cameraMotion: 'still', cameraAnim: ca });
+                } else {
+                    openCameraMotionEditor(scene, mode);
+                }
+            });
         });
         bodyHost.querySelectorAll('[data-done]').forEach((b) => {
             b.addEventListener('click', () => updateSceneProp(scene.id, { whenDone: b.dataset.done }));
@@ -993,6 +1515,8 @@ export function initMovieEditor(map) {
                 <div id="mv-inspector-body" class="mv-inspector-body"></div>
             </div>
         </div>
+
+        <div id="mv-cam-editor-host" class="mv-cam-editor-host" style="display: none;"></div>
     `;
     document.body.appendChild(panelEl);
 
