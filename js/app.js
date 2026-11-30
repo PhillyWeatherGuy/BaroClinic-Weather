@@ -712,7 +712,9 @@ function getGlobeScreenCircle(matrix, w, h) {
 }
 
 function updateAtmosphereHalo(matrix) {
-    if (stateManager.activeView !== '3d' || !haloCanvas || !haloCtx || !matrix) return;
+    const isTrans = stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined;
+    const isGlobeActive = stateManager.activeView === '3d' || (isTrans && stateManager.globeFoldTransition > 0.01);
+    if (!isGlobeActive || !haloCanvas || !haloCtx || !matrix) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.round((haloCanvas.clientWidth || window.innerWidth) * dpr);
@@ -745,10 +747,51 @@ function updateAtmosphereHalo(matrix) {
     grad.addColorStop(0.85, 'rgba(2, 132, 199, 0.15)');
     grad.addColorStop(1.00, 'rgba(2, 6, 23, 0.0)');
 
+    const fadeAlpha = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+        ? stateManager.globeFoldTransition
+        : 1.0;
+    haloCtx.save();
+    haloCtx.globalAlpha = Math.max(0, Math.min(1, fadeAlpha));
     haloCtx.fillStyle = grad;
     haloCtx.beginPath();
     haloCtx.arc(cx, cy, outerR, 0, Math.PI * 2);
     haloCtx.fill();
+    haloCtx.restore();
+}
+
+export function setGlobeFoldProgress(progress) {
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    stateManager.globeFoldTransition = p;
+
+    if (!haloCanvas) initAtmosphereHaloCanvas();
+    if (haloCanvas) {
+        haloCanvas.style.display = p > 0.02 ? 'block' : 'none';
+        haloCanvas.style.opacity = String(p);
+    }
+    document.body.classList.toggle('globe-view', p > 0.05);
+
+    if (map) {
+        if (p > 0.001) {
+            if (map.getProjection()?.type !== 'globe' && typeof map.setProjection === 'function') {
+                map.setProjection({ type: 'globe' });
+            }
+            if (typeof map.setProjectionTransition === 'function') {
+                map.setProjectionTransition(p);
+            } else if (map.transform && typeof map.transform.setProjectionTransition === 'function') {
+                map.transform.setProjectionTransition(p);
+            }
+        } else {
+            if (map.getProjection()?.type !== 'mercator' && typeof map.setProjection === 'function') {
+                map.setProjection({ type: 'mercator' });
+            }
+            if (typeof map.setProjectionTransition === 'function') {
+                map.setProjectionTransition(0);
+            } else if (map.transform && typeof map.transform.setProjectionTransition === 'function') {
+                map.transform.setProjectionTransition(0);
+            }
+        }
+        map.triggerRepaint();
+    }
 }
 
 function initAtmosphereHaloCanvas() {
@@ -1174,11 +1217,13 @@ function applyRadarTheme(theme) {
  */
 export function applyView(targetView) {
     stateManager.activeView = targetView;
+    stateManager.globeFoldTransition = null;
 
     document.body.classList.toggle('globe-view', targetView === '3d');
     if (!haloCanvas) initAtmosphereHaloCanvas();
     if (haloCanvas) {
         haloCanvas.style.display = targetView === '3d' ? 'block' : 'none';
+        haloCanvas.style.opacity = '1';
         if (targetView !== '3d' && haloCtx) {
             haloCtx.clearRect(0, 0, haloCanvas.width, haloCanvas.height);
         }
