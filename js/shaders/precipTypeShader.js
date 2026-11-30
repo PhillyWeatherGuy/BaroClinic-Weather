@@ -293,18 +293,26 @@ export function createPrecipTypeShaderLayer(mapInstance) {
 
                     ${isGlobe ? `
                     if (a_pos.y < -5.0) {
-                        vec3 pos = vec3(0.0, 1.0, 0.0);
-                        if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                        if (u_projection_transition < 0.985) {
                             gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
                         } else {
-                            gl_Position = u_projection_matrix * vec4(pos, 1.0);
+                            vec3 pos = vec3(0.0, 1.0, 0.0);
+                            if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                                gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                            } else {
+                                gl_Position = u_projection_matrix * vec4(pos, 1.0);
+                            }
                         }
                     } else if (a_pos.y > 5.0) {
-                        vec3 pos = vec3(0.0, -1.0, 0.0);
-                        if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                        if (u_projection_transition < 0.985) {
                             gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
                         } else {
-                            gl_Position = u_projection_matrix * vec4(pos, 1.0);
+                            vec3 pos = vec3(0.0, -1.0, 0.0);
+                            if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                                gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                            } else {
+                                gl_Position = u_projection_matrix * vec4(pos, 1.0);
+                            }
                         }
                     } else {
                         gl_Position = projectTile(a_pos);
@@ -532,7 +540,10 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 if (locClip) gl.uniform4f(locClip, projData.clippingPlane[0], projData.clippingPlane[1], projData.clippingPlane[2], projData.clippingPlane[3]);
 
                 const locTrans = gl.getUniformLocation(program, 'u_projection_transition');
-                if (locTrans) gl.uniform1f(locTrans, projData.projectionTransition);
+                const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                    ? stateManager.globeFoldTransition
+                    : projData.projectionTransition;
+                if (locTrans) gl.uniform1f(locTrans, foldTrans);
             } else if (matrix) {
                 const locMat = gl.getUniformLocation(program, 'u_matrix');
                 if (locMat) gl.uniformMatrix4fv(locMat, false, matrix);
