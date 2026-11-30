@@ -1412,11 +1412,56 @@ async function waitForMapReadyForExport(timeoutMs = 1500) {
     redrawDrawOverlay();
 }
 
+let globeStarCanvas = null;
+
+function getGlobeStarCanvas(w, h) {
+    if (globeStarCanvas && globeStarCanvas.width === w && globeStarCanvas.height === h) {
+        return globeStarCanvas;
+    }
+    globeStarCanvas = document.createElement('canvas');
+    globeStarCanvas.width = w;
+    globeStarCanvas.height = h;
+    const sCtx = globeStarCanvas.getContext('2d');
+
+    sCtx.fillStyle = '#02040a';
+    sCtx.fillRect(0, 0, w, h);
+
+    const stars = [
+        [0.12, 0.18, 1.2, '#ffffff'], [0.78, 0.12, 1.2, '#ffffff'], [0.88, 0.72, 1.2, '#ffffff'], [0.24, 0.82, 1.2, '#bae6fd'],
+        [0.45, 0.25, 1.0, '#ffffff'], [0.68, 0.40, 1.0, '#ffffff'], [0.15, 0.55, 1.0, '#bae6fd'], [0.82, 0.90, 1.0, '#ffffff'],
+        [0.08, 0.08, 0.8, 'rgba(255,255,255,0.7)'], [0.32, 0.14, 0.8, 'rgba(255,255,255,0.65)'], [0.58, 0.08, 0.8, 'rgba(255,255,255,0.75)'],
+        [0.92, 0.28, 0.8, 'rgba(255,255,255,0.7)'], [0.05, 0.35, 0.8, 'rgba(255,255,255,0.6)'], [0.28, 0.48, 0.8, 'rgba(255,255,255,0.65)'],
+        [0.75, 0.58, 0.8, 'rgba(255,255,255,0.7)'], [0.95, 0.65, 0.8, 'rgba(255,255,255,0.65)'], [0.18, 0.70, 0.8, 'rgba(255,255,255,0.6)'],
+        [0.38, 0.88, 0.8, 'rgba(255,255,255,0.7)'], [0.62, 0.82, 0.8, 'rgba(255,255,255,0.65)'],
+        [0.14, 0.30, 0.5, 'rgba(255,255,255,0.4)'], [0.22, 0.22, 0.5, 'rgba(255,255,255,0.35)'], [0.40, 0.10, 0.5, 'rgba(255,255,255,0.45)'],
+        [0.52, 0.18, 0.5, 'rgba(255,255,255,0.4)'], [0.65, 0.22, 0.5, 'rgba(255,255,255,0.35)'], [0.85, 0.15, 0.5, 'rgba(255,255,255,0.45)'],
+        [0.90, 0.45, 0.5, 'rgba(255,255,255,0.4)'], [0.80, 0.68, 0.5, 'rgba(255,255,255,0.35)'], [0.70, 0.92, 0.5, 'rgba(255,255,255,0.45)'],
+        [0.48, 0.95, 0.5, 'rgba(255,255,255,0.4)'], [0.30, 0.75, 0.5, 'rgba(255,255,255,0.35)'], [0.10, 0.85, 0.5, 'rgba(255,255,255,0.45)'],
+        [0.03, 0.62, 0.5, 'rgba(255,255,255,0.4)']
+    ];
+
+    const scaleR = Math.max(1, w / 1440);
+    for (const [fx, fy, r, col] of stars) {
+        sCtx.fillStyle = col;
+        sCtx.beginPath();
+        sCtx.arc(fx * w, fy * h, r * scaleR, 0, Math.PI * 2);
+        sCtx.fill();
+    }
+    return globeStarCanvas;
+}
+
 function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut', skipLegend = false) {
     if (!mapRef) return;
     const isLight = document.body.classList.contains('light-mode');
-    expCtx.fillStyle = isLight ? '#f1f5f9' : '#02040a';
-    expCtx.fillRect(0, 0, targetW, targetH);
+    const isGlobe = stateManager.activeView === '3d';
+    const isSpace = isGlobe || stateManager.activeView === 'polar';
+
+    if (isGlobe) {
+        expCtx.drawImage(getGlobeStarCanvas(targetW, targetH), 0, 0);
+    } else {
+        expCtx.fillStyle = isSpace ? '#02040a' : (isLight ? '#f1f5f9' : '#02040a');
+        expCtx.fillRect(0, 0, targetW, targetH);
+    }
 
     // 1. Map Canvas (native 1920x1080 in movie-exporting)
     flushVectorContours();
@@ -1437,17 +1482,20 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
                 sy = (mapCvs.height - sh) / 2;
             }
         }
-        expCtx.drawImage(mapCvs, sx, sy, sw, sh, 0, 0, targetW, targetH);
 
-        // 1.5. Highlight Drop Shadow & Crisp Perimeter Border
-        redrawHighlightShadow();
-        const shadowCvs = getHighlightShadowCanvasElement();
-        if (shadowCvs && shadowCvs.style.display !== 'none' && shadowCvs.width > 0 && shadowCvs.height > 0) {
-            const ssx = (sx / mapCvs.width) * shadowCvs.width;
-            const ssy = (sy / mapCvs.height) * shadowCvs.height;
-            const ssw = (sw / mapCvs.width) * shadowCvs.width;
-            const ssh = (sh / mapCvs.height) * shadowCvs.height;
-            expCtx.drawImage(shadowCvs, ssx, ssy, ssw, ssh, 0, 0, targetW, targetH);
+        // 0.5. 3D Globe Atmosphere Halo (drawn behind the globe canvas for proper occlusion)
+        if (isGlobe) {
+            const haloCvs = document.getElementById('globe-atmosphere-halo');
+            if (haloCvs && haloCvs.style.display !== 'none' && haloCvs.width > 0 && haloCvs.height > 0) {
+                const hsx = (sx / mapCvs.width) * haloCvs.width;
+                const hsy = (sy / mapCvs.height) * haloCvs.height;
+                const hsw = (sw / mapCvs.width) * haloCvs.width;
+                const hsh = (sh / mapCvs.height) * haloCvs.height;
+                expCtx.drawImage(haloCvs, hsx, hsy, hsw, hsh, 0, 0, targetW, targetH);
+            }
+        }
+
+        expCtx.drawImage(mapCvs, sx, sy, sw, sh, 0, 0, targetW, targetH);
         }
 
         // 2. City Labels & Weather Callouts DOM Markers (below draw-canvas, matching Present mode)
