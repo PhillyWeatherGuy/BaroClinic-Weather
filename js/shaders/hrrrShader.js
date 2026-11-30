@@ -506,7 +506,13 @@ export function createHrrrShaderLayer(mapInstance) {
                 if (c) gl.uniform4f(c, ...projData.tileMercatorCoords);
                 const k = U('u_projection_clipping_plane');
                 if (k) gl.uniform4f(k, ...projData.clippingPlane);
-                const t = U('u_projection_transition'); if (t) gl.uniform1f(t, projData.projectionTransition);
+                const t = U('u_projection_transition');
+                if (t) {
+                    const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                        ? stateManager.globeFoldTransition
+                        : projData.projectionTransition;
+                    gl.uniform1f(t, foldTrans);
+                }
             } else if (matrix) {
                 const m = U('u_matrix'); if (m) gl.uniformMatrix4fv(m, false, matrix);
             }
