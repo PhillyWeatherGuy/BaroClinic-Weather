@@ -183,10 +183,15 @@ export function syncBasemapEditorTheme(theme = stateManager.currentTheme || 'dar
     const bodyEl = document.getElementById('basemap-editor-body');
     if (!bodyEl) return;
 
+    const activePreset = stateManager.activeBasemapPreset || 'default';
     BASEMAP_PRESETS.forEach((preset) => {
-        const img = bodyEl.querySelector(`.basemap-preset-card[data-preset-id="${preset.id}"] .basemap-preset-img`);
-        if (img) {
-            img.src = getPreviewUrl(preset, theme);
+        const card = bodyEl.querySelector(`.basemap-preset-card[data-preset-id="${preset.id}"]`);
+        if (card) {
+            card.classList.toggle('active', preset.id === activePreset);
+            const img = card.querySelector('.basemap-preset-img');
+            if (img) {
+                img.src = getPreviewUrl(preset, theme);
+            }
         }
     });
 
