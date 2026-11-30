@@ -1264,7 +1264,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
         selectMovieItem('scene', scene.id);
 
         // 2. Play through Scene Duration
-        const scDur = Math.max(0.5, Number(scene.duration) || 6);
+        const scDur = Math.max(0.1, Number(scene.duration) || 6);
         const scStartMs = performance.now();
         let lastStep = -1;
 
