@@ -387,16 +387,14 @@ function renderTimeBar() {
 
             const onMove = (me) => {
                 const dx = me.clientX - startX;
-                const nextDur = Math.max(1, Math.min(60, Math.round((origDur + dx / pxPerSec) * 2) / 2));
+                const nextDur = Math.max(0.1, Math.min(60, Math.round((origDur + dx / pxPerSec) * 10) / 10));
                 scene.duration = nextDur;
-                renderTopRow();
-                renderTimeBar();
-                renderSceneCards();
-                if (activeTab === 'scene') renderInspector();
+                syncDurationLive(scene);
             };
             const onUp = () => {
                 window.removeEventListener('pointermove', onMove);
                 window.removeEventListener('pointerup', onUp);
+                renderTimeBar();
             };
             window.addEventListener('pointermove', onMove);
             window.addEventListener('pointerup', onUp);
@@ -426,12 +424,96 @@ function renderTimeBar() {
     }
 }
 
+function syncDurationLive(scene) {
+    renderTopRow();
+    const segs = getMovieTimelineSegments();
+    const nextTotal = Math.max(0.1, getMovieTotalDuration());
+    const track = panelEl?.querySelector('#mv-tb-track');
+    if (track) {
+        const blocks = track.querySelectorAll('[data-tb-id]');
+        segs.forEach((seg, idx) => {
+            const el = blocks[idx];
+            if (el) el.style.width = `${((seg.duration / nextTotal) * 100).toFixed(3)}%`;
+        });
+        const ph = track.querySelector('#mv-playhead');
+        if (ph) ph.style.left = `${Math.max(0, Math.min(100, (getPlayheadSec() / nextTotal) * 100)).toFixed(3)}%`;
+    }
+    const durInput = panelEl?.querySelector('#mv-scene-dur');
+    if (durInput && document.activeElement !== durInput) {
+        durInput.value = String(scene.duration);
+    }
+    const durValEl = panelEl?.querySelector('#mv-scene-dur-val');
+    if (durValEl) durValEl.textContent = `${scene.duration}s`;
+    const cardSub = panelEl?.querySelector(`.mv-scene-card[data-scene-id="${scene.id}"] .mv-card-sub`);
+    if (cardSub) {
+        const rangeStr = scene.forecastPlay
+            ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
+            : scene.stepLabel;
+        cardSub.textContent = `${scene.duration}s · ${rangeStr} · ${(scene.drawings || []).length} drawn`;
+    }
+}
+
 function renderSceneCards() {
     const strip = panelEl?.querySelector('#movie-cards-strip');
     if (!strip) return;
 
     const scenesList = getScenes();
     const sel = getSelectedMovieItem();
+    const cardsKey = scenesList.map((s) => s.id).join('|');
+
+    // Fast in-place update when scene list order hasn't changed (avoids re-decoding all thumbnails)
+    if (strip.dataset.cardsKey === cardsKey) {
+        scenesList.forEach((scene, idx) => {
+            if (idx > 0) {
+                const tr = scene.transitionIn || { type: 'cut', duration: 0 };
+                const tInfo = TRANSITION_OPTIONS.find((o) => o.id === tr.type);
+                const trSelected = sel.kind === 'transition' && sel.sceneId === scene.id;
+                const trText = tr.type === 'cut' ? 'Cut' : `${tInfo?.label || tr.type} · ${(tr.duration || 0).toFixed(1)}s`;
+                const trBtn = strip.querySelector(`[data-card-trans-id="${scene.id}"]`);
+                if (trBtn) {
+                    trBtn.classList.toggle('is-selected', trSelected);
+                    trBtn.innerHTML = `<span class="mv-card-trans-icon">${tInfo?.icon || ''}</span><span>${trText}</span>`;
+                }
+            }
+
+            const card = strip.querySelector(`.mv-scene-card[data-scene-id="${scene.id}"]`);
+            if (!card) return;
+            const isCardSel = sel.kind === 'scene' && sel.sceneId === scene.id;
+            card.classList.toggle('is-selected', isCardSel);
+
+            const titleEl = card.querySelector('.mv-card-title');
+            if (titleEl && titleEl.textContent !== scene.name) titleEl.textContent = scene.name;
+
+            const rangeStr = scene.forecastPlay
+                ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
+                : scene.stepLabel;
+            const subText = `${scene.duration}s · ${rangeStr} · ${(scene.drawings || []).length} drawn`;
+            const subEl = card.querySelector('.mv-card-sub');
+            if (subEl && subEl.textContent !== subText) subEl.textContent = subText;
+
+            const thumbWrap = card.querySelector('.mv-card-thumb');
+            if (thumbWrap && scene.thumbnail) {
+                const img = thumbWrap.querySelector('img');
+                const sig = `${scene.thumbnail.length}:${scene.thumbnail.slice(-24)}`;
+                if (img && img.dataset.thumbSig !== sig) {
+                    img.src = scene.thumbnail;
+                    img.dataset.thumbSig = sig;
+                }
+            }
+            const spaceTag = card.querySelector('.mv-card-space-tag');
+            if (scene.whenDone === 'wait' && !spaceTag && thumbWrap) {
+                const tag = document.createElement('span');
+                tag.className = 'mv-card-space-tag';
+                tag.textContent = '⏸ Space';
+                thumbWrap.appendChild(tag);
+            } else if (scene.whenDone !== 'wait' && spaceTag) {
+                spaceTag.remove();
+            }
+        });
+        return;
+    }
+
+    strip.dataset.cardsKey = cardsKey;
     let html = '';
 
     scenesList.forEach((scene, idx) => {
@@ -467,7 +549,7 @@ function renderSceneCards() {
                 data-scene-idx="${idx}"
             >
                 <div class="mv-card-thumb">
-                    ${scene.thumbnail ? `<img src="${scene.thumbnail}" alt="${scene.name}" draggable="false" />` : ''}
+                    ${scene.thumbnail ? `<img src="${scene.thumbnail}" data-thumb-sig="${scene.thumbnail.length}:${scene.thumbnail.slice(-24)}" alt="${scene.name}" draggable="false" />` : ''}
                     <span class="mv-card-num">${idx + 1}</span>
                     ${scene.whenDone === 'wait' ? `<span class="mv-card-space-tag">⏸ Space</span>` : ''}
                 </div>
@@ -505,9 +587,11 @@ function renderSceneCards() {
         const idx = parseInt(card.dataset.sceneIdx, 10);
 
         card.addEventListener('click', () => {
+            const liveScenes = getScenes();
+            const liveIdx = liveScenes.findIndex((s) => s.id === sceneId);
             selectMovieItem('scene', sceneId);
             if (activeTab === 'transition') activeTab = 'scene';
-            restoreSceneToMap(scenesList[idx], scenesList[idx + 1] || null);
+            if (liveIdx !== -1) restoreSceneToMap(liveScenes[liveIdx], liveScenes[liveIdx + 1] || null);
             renderAll();
         });
 
@@ -575,7 +659,7 @@ function renderInspector() {
 
             <div class="mv-form-row">
                 <span class="mv-form-label">Length</span>
-                <input id="mv-scene-dur" class="basemap-range-slider" type="range" min="1" max="30" step="0.5" value="${scene.duration}" />
+                <input id="mv-scene-dur" class="basemap-range-slider" type="range" min="0.1" max="30" step="0.1" value="${scene.duration}" />
                 <span id="mv-scene-dur-val" class="mv-val-readout">${scene.duration}s</span>
             </div>
 
@@ -630,13 +714,13 @@ function renderInspector() {
             renderTimeBar();
             renderSceneCards();
         });
-        bodyHost.querySelector('#mv-scene-dur')?.addEventListener('input', (e) => {
+        const durEl = bodyHost.querySelector('#mv-scene-dur');
+        durEl?.addEventListener('input', (e) => {
             scene.duration = parseFloat(e.target.value);
-            const vEl = bodyHost.querySelector('#mv-scene-dur-val');
-            if (vEl) vEl.textContent = `${scene.duration}s`;
-            renderTopRow();
+            syncDurationLive(scene);
+        });
+        durEl?.addEventListener('change', () => {
             renderTimeBar();
-            renderSceneCards();
         });
         bodyHost.querySelector('#mv-fc-play')?.addEventListener('change', (e) => {
             updateSceneProp(scene.id, { forecastPlay: e.target.checked });
