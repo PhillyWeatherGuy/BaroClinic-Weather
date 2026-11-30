@@ -109,7 +109,7 @@ export function getPlayheadSec() {
 export function setPlayheadSec(sec) {
     const total = getMovieTotalDuration();
     playheadSec = Math.max(0, Math.min(total, Number(sec) || 0));
-    notifyChange();
+    updateLivePlayheadUI();
 }
 
 export function selectMovieItem(kind, sceneId) {
@@ -328,7 +328,7 @@ export function getMovieTimelineSegments() {
             });
             cursor += td;
         }
-        const sd = Math.max(1, Number(scene.duration) || 6);
+        const sd = Math.max(0.1, Number(scene.duration) || 6);
         segs.push({
             kind: 'scene',
             sceneIndex: idx,
@@ -606,19 +606,18 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         if (scene.highlightSnapshot) {
             await loadHighlightSnapshot(scene.highlightSnapshot);
         }
-        if (scene.legendSnapshot) {
+        if (scene.legendSnapshot && scene.legendSnapshot !== getLegendSnapshot()) {
             loadLegendSnapshot(scene.legendSnapshot);
         }
         updateLegendOverlay();
 
         if (opts.forPlayback) {
             setDrawPlaybackState(true, 0, scene.drawings || []);
+            // Quietly pre-stage the NEXT scene in the background while THIS scene plays
+            stageNextSceneInBackground(nextScene);
         } else {
             loadDrawingsSnapshot(scene.drawings || []);
         }
-
-        // 6. Quietly pre-stage the NEXT scene in the background while THIS scene plays!
-        stageNextSceneInBackground(nextScene);
     } finally {
         isRestoring = false;
     }
@@ -889,7 +888,7 @@ export async function startScenePreview(scene) {
     const segs = getMovieTimelineSegments();
     const sceneSeg = segs.find((s) => s.kind === 'scene' && s.sceneId === scene.id);
     const sceneStartOnTimeline = sceneSeg ? sceneSeg.start : 0;
-    const dur = Math.max(0.5, Number(scene.duration) || 6);
+    const dur = Math.max(0.1, Number(scene.duration) || 6);
     const startMs = performance.now();
     let lastShownStep = -1;
 
