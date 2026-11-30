@@ -42,6 +42,7 @@ import { syncBasemapColorInputs } from '../components/basemapEditor.js';
 import {
     applyTheme,
     applyView,
+    setGlobeFoldProgress,
     initLayer,
     renderFrame,
     getShaderLayer,
@@ -1086,6 +1087,12 @@ async function restartMovieAtSceneIndex(targetIdx) {
     await runFullMovieLoop(targetIdx, false);
 }
 
+function getFoldProgress(fromView, toView, p) {
+    if (fromView === '2d' && toView === '3d') return p;
+    if (fromView === '3d' && toView === '2d') return 1 - p;
+    return toView === '3d' ? 1 : 0;
+}
+
 function buildTransitionDrawings(prevScene, nextScene, p) {
     const prevList = prevScene?.drawings || [];
     const nextIds = new Set((nextScene?.drawings || []).map((d) => d.id));
@@ -1171,6 +1178,11 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
 
             const prevDrawings = prevScene.drawings || [];
             const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
+            const isViewMorph = (prevScene.view === '2d' && scene.view === '3d') || (prevScene.view === '3d' && scene.view === '2d');
+
+            if (isViewMorph) {
+                setGlobeFoldProgress(prevScene.view === '2d' ? 0 : 1);
+            }
 
             let dataSwitched = false;
             if (tr.type !== 'fly' && tr.type !== 'panplay') {
@@ -1200,6 +1212,10 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     updateLivePlayheadUI();
 
                     if (tr.type === 'panplay' || tr.type === 'fly') {
+                        if (isViewMorph) {
+                            setGlobeFoldProgress(getFoldProgress(prevScene.view, scene.view, ease));
+                        }
+
                         // Fade out drawings removed in the next scene, while keeping persisting ones at full opacity
                         if (prevDrawings.length > 0 && !switchPromise) {
                             setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, p), 1);
@@ -1475,16 +1491,21 @@ function getGlobeStarCanvas(w, h) {
 function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut', skipLegend = false) {
     if (!mapRef) return;
     const isLight = document.body.classList.contains('light-mode');
-    const isGlobe = stateManager.activeView === '3d';
+    const isFold = stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined;
+    const foldP = isFold ? stateManager.globeFoldTransition : (stateManager.activeView === '3d' ? 1 : 0);
+    const isGlobe = foldP > 0.001;
     const isSpace = isGlobe || stateManager.activeView === 'polar';
 
-    if (isGlobe) {
-        expCtx.drawImage(getGlobeStarCanvas(targetW, targetH), 0, 0);
-    } else {
-        expCtx.fillStyle = isSpace ? '#02040a' : (isLight ? '#f1f5f9' : '#02040a');
-        expCtx.fillRect(0, 0, targetW, targetH);
-    }
+    expCtx.fillStyle = isSpace ? '#02040a' : (isLight ? '#f1f5f9' : '#02040a');
+    expCtx.fillRect(0, 0, targetW, targetH);
 
+    if (foldP > 0.001) {
+        expCtx.save();
+        expCtx.globalAlpha = Math.min(1, foldP);
+        expCtx.drawImage(getGlobeStarCanvas(targetW, targetH), 0, 0);
+        expCtx.restore();
+    }
+    
     // 1. Map Canvas (native 1920x1080 in movie-exporting)
     flushVectorContours();
     if (typeof mapRef._render === 'function') {
@@ -1506,14 +1527,17 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
         }
 
         // 0.5. 3D Globe Atmosphere Halo (drawn behind the globe canvas for proper occlusion)
-        if (isGlobe) {
+        if (foldP > 0.01) {
             const haloCvs = document.getElementById('globe-atmosphere-halo');
             if (haloCvs && haloCvs.style.display !== 'none' && haloCvs.width > 0 && haloCvs.height > 0) {
                 const hsx = (sx / mapCvs.width) * haloCvs.width;
                 const hsy = (sy / mapCvs.height) * haloCvs.height;
                 const hsw = (sw / mapCvs.width) * haloCvs.width;
                 const hsh = (sh / mapCvs.height) * haloCvs.height;
+                expCtx.save();
+                expCtx.globalAlpha = Math.min(1, foldP);
                 expCtx.drawImage(haloCvs, hsx, hsy, hsw, hsh, 0, 0, targetW, targetH);
+                expCtx.restore();
             }
         }
 
@@ -1800,6 +1824,11 @@ export async function exportMovieToMp4({
                 if (tr.type === 'panplay' || tr.type === 'fly') {
                     const prevDrawings = prevScene.drawings || [];
                     const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
+                    const isViewMorph = (prevScene.view === '2d' && nextScene.view === '3d') || (prevScene.view === '3d' && nextScene.view === '2d');
+
+                    if (isViewMorph) {
+                        setGlobeFoldProgress(getFoldProgress(prevScene.view, nextScene.view, ease));
+                    }
 
                     if (prevDrawings.length > 0) {
                         setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, nextScene, trSwitched ? 1 : p), 1);
