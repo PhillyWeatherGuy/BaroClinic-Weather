@@ -7,7 +7,7 @@ import { stateManager } from '../core/stateManager.js';
  * 🌟 Generates an interleaved vertex buffer [x, y, u, v]
  * Continuous x values prevent any antimeridian wrapping streak in 2D and 3D!
  */
-function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
+function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48, includeCaps = true) {
     const vertices = [];
     const dx = (maxX - minX) / cols;
     const dy = 1.0 / rows;
@@ -21,20 +21,7 @@ function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
     const vTopEdge = mercatorYToV(0.0);    // ~0.0275 (85.05°N)
     const vBottomEdge = mercatorYToV(1.0); // ~0.9725 (85.05°S)
 
-    // 1. North Polar Cap (85.05°N to exact 90°N pole)
-    for (let c = 0; c < cols; c++) {
-        const x0 = minX + c * dx;
-        const x1 = minX + (c + 1) * dx;
-        const xMid = (x0 + x1) * 0.5;
-
-        vertices.push(
-            x0, 0.0, x0, vTopEdge,
-            x1, 0.0, x1, vTopEdge,
-            xMid, -10.0, xMid, 0.0 // v = 0.0 is exact North Pole
-        );
-    }
-
-    // 2. Main Grid Body (85.05°N to 85.05°S)
+    // 1. Main Grid Body first (85.05°N to 85.05°S)
     for (let r = 0; r < rows; r++) {
         const y0 = r * dy;
         const y1 = (r + 1) * dy;
@@ -56,20 +43,41 @@ function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
         }
     }
 
-    // 3. South Polar Cap (-85.05°S to exact -90°S pole)
-    for (let c = 0; c < cols; c++) {
-        const x0 = minX + c * dx;
-        const x1 = minX + (c + 1) * dx;
-        const xMid = (x0 + x1) * 0.5;
+    const bodyVertexCount = vertices.length / 4;
 
-        vertices.push(
-            x0, 1.0, x0, vBottomEdge,
-            xMid, 10.0, xMid, 1.0, // v = 1.0 is exact South Pole
-            x1, 1.0, x1, vBottomEdge
-        );
+    if (includeCaps) {
+        // 2. North Polar Cap (85.05°N to exact 90°N pole)
+        for (let c = 0; c < cols; c++) {
+            const x0 = minX + c * dx;
+            const x1 = minX + (c + 1) * dx;
+            const xMid = (x0 + x1) * 0.5;
+
+            vertices.push(
+                x0, 0.0, x0, vTopEdge,
+                x1, 0.0, x1, vTopEdge,
+                xMid, -10.0, xMid, 0.0
+            );
+        }
+
+        // 3. South Polar Cap (-85.05°S to exact -90°S pole)
+        for (let c = 0; c < cols; c++) {
+            const x0 = minX + c * dx;
+            const x1 = minX + (c + 1) * dx;
+            const xMid = (x0 + x1) * 0.5;
+
+            vertices.push(
+                x0, 1.0, x0, vBottomEdge,
+                xMid, 10.0, xMid, 1.0,
+                x1, 1.0, x1, vBottomEdge
+            );
+        }
     }
 
-    return new Float32Array(vertices);
+    return {
+        data: new Float32Array(vertices),
+        bodyVertexCount,
+        totalVertexCount: vertices.length / 4
+    };
 }
 
 const fragmentShaderBody = `
@@ -255,12 +263,23 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         onAdd: function (map, gl) {
             this.gl = gl;
 
-            const gridData = createSubdividedGrid(-1.0, 2.0, 96, 48);
-            this.vertexCount = gridData.length / 4;
+            // 2D flat Mercator mesh (-1..2 for seamless horizontal wrapping)
+            const mercGrid = createSubdividedGrid(-1.0, 2.0, 96, 48, false);
+            this.mercVertexCount = mercGrid.totalVertexCount;
+            this.mercVertexBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.mercVertexBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, mercGrid.data, gl.STATIC_DRAW);
 
-            this.vertexBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, gridData, gl.STATIC_DRAW);
+            // 3D Globe / fold mesh (strictly 0..1 — no duplicate world storms or horizon overlap)
+            const globeGrid = createSubdividedGrid(0.0, 1.0, 144, 72, true);
+            this.globeBodyCount = globeGrid.bodyVertexCount;
+            this.globeTotalCount = globeGrid.totalVertexCount;
+            this.globeVertexBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.globeVertexBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, globeGrid.data, gl.STATIC_DRAW);
+
+            this.vertexBuffer = this.mercVertexBuffer;
+            this.vertexCount = this.mercVertexCount;
 
             const paletteFunc = (stateManager.currentTheme === 'dark') ? getDarkPalette : getLightPalette;
             const initialPalette = paletteFunc(stateManager.activeParam || 'prate');
@@ -293,26 +312,18 @@ export function createPrecipTypeShaderLayer(mapInstance) {
 
                     ${isGlobe ? `
                     if (a_pos.y < -5.0) {
-                        if (u_projection_transition < 0.985) {
-                            gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                        vec3 pos = vec3(0.0, 1.0, 0.0);
+                        if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
                         } else {
-                            vec3 pos = vec3(0.0, 1.0, 0.0);
-                            if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
-                                gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
-                            } else {
-                                gl_Position = u_projection_matrix * vec4(pos, 1.0);
-                            }
+                            gl_Position = u_projection_matrix * vec4(pos, 1.0);
                         }
                     } else if (a_pos.y > 5.0) {
-                        if (u_projection_transition < 0.985) {
-                            gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                        vec3 pos = vec3(0.0, -1.0, 0.0);
+                        if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
+                            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
                         } else {
-                            vec3 pos = vec3(0.0, -1.0, 0.0);
-                            if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
-                                gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
-                            } else {
-                                gl_Position = u_projection_matrix * vec4(pos, 1.0);
-                            }
+                            gl_Position = u_projection_matrix * vec4(pos, 1.0);
                         }
                     } else {
                         gl_Position = projectTile(a_pos);
@@ -540,10 +551,7 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 if (locClip) gl.uniform4f(locClip, projData.clippingPlane[0], projData.clippingPlane[1], projData.clippingPlane[2], projData.clippingPlane[3]);
 
                 const locTrans = gl.getUniformLocation(program, 'u_projection_transition');
-                const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
-                    ? stateManager.globeFoldTransition
-                    : projData.projectionTransition;
-                if (locTrans) gl.uniform1f(locTrans, foldTrans);
+                if (locTrans) gl.uniform1f(locTrans, projData.projectionTransition);
             } else if (matrix) {
                 const locMat = gl.getUniformLocation(program, 'u_matrix');
                 if (locMat) gl.uniformMatrix4fv(locMat, false, matrix);
@@ -552,8 +560,15 @@ export function createPrecipTypeShaderLayer(mapInstance) {
             gl.uniform1f(gl.getUniformLocation(program, 'u_opacity'), 1.0);
             gl.uniform2f(gl.getUniformLocation(program, 'u_texResolution'), this.texResolution[0], this.texResolution[1]);
 
-            // Bind interleaved vertex buffer [x, y, u, v]
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+            const isGlobeVariant = Boolean(shaderData && shaderData.variantName === 'globe');
+            const liveTrans = projData ? projData.projectionTransition : 0.0;
+            const useGlobeMesh = isGlobeVariant || liveTrans > 0.0;
+            const activeBuf = useGlobeMesh ? this.globeVertexBuffer : this.mercVertexBuffer;
+            const drawCount = useGlobeMesh
+                ? (liveTrans >= 0.985 ? this.globeTotalCount : this.globeBodyCount)
+                : this.mercVertexCount;
+
+            gl.bindBuffer(gl.ARRAY_BUFFER, activeBuf);
             
             const aPos = gl.getAttribLocation(program, 'a_pos');
             gl.enableVertexAttribArray(aPos);
@@ -568,7 +583,7 @@ export function createPrecipTypeShaderLayer(mapInstance) {
             gl.disable(gl.DEPTH_TEST);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-            gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+            gl.drawArrays(gl.TRIANGLES, 0, drawCount);
         }
     };
 }
