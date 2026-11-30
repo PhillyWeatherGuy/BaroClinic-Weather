@@ -1086,6 +1086,23 @@ async function restartMovieAtSceneIndex(targetIdx) {
     await runFullMovieLoop(targetIdx, false);
 }
 
+function buildTransitionDrawings(prevScene, nextScene, p) {
+    const prevList = prevScene?.drawings || [];
+    const nextIds = new Set((nextScene?.drawings || []).map((d) => d.id));
+    const outAlpha = Math.max(0, 1 - p * 2.5);
+    const result = [];
+    for (const d of prevList) {
+        const persists = Boolean(d.id && nextIds.has(d.id));
+        if (!persists && outAlpha <= 0.001) continue;
+        const baseOp = Number.isFinite(d.opacity) ? d.opacity : (d.type === 'highlighter' ? 0.45 : 1);
+        result.push({
+            ...d,
+            opacity: persists ? baseOp : baseOp * outAlpha
+        });
+    }
+    return result;
+}
+
 // Full movie sequence runner shared by Play From Start and Present Mode
 async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
     const isPresent = previewState.mode === 'present';
@@ -1152,15 +1169,15 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 }
             }
 
+            const prevDrawings = prevScene.drawings || [];
+            const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
+
             let dataSwitched = false;
             if (tr.type !== 'fly' && tr.type !== 'panplay') {
                 await restoreSceneToMap(scene, nextScene, { forPlayback: true });
             } else if (tr.type === 'panplay' && !needsVisualCrossfade) {
-                setDrawPlaybackState(false, 0, []);
+                setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, 0), 1);
             }
-
-            const prevDrawings = prevScene.drawings || [];
-            const prevDur = Math.max(0.5, Number(prevScene.duration) || 6);
             let switchPromise = null;
             let switchReady = false;
             let fadeCrossStart = 0;
@@ -1183,9 +1200,11 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     updateLivePlayheadUI();
 
                     if (tr.type === 'panplay' || tr.type === 'fly') {
-                        // Smoothly fade out previous scene drawings over the first 40% of the move
+                        // Fade out drawings removed in the next scene, while keeping persisting ones at full opacity
                         if (prevDrawings.length > 0 && !switchPromise) {
-                            setDrawPlaybackState(true, prevDur, prevDrawings, Math.max(0, 1 - p * 2.5));
+                            setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, p), 1);
+                        } else if (switchReady) {
+                            setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, 1), 1);
                         }
 
                         if (tr.type === 'panplay') {
@@ -1215,11 +1234,14 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             dataSwitched = true;
                             captureTransitionSnapshot();
                             renderTransitionVisual('fade', 0);
-                            setDrawPlaybackState(false, 0, []);
+                            const persistSnap = buildTransitionDrawings(prevScene, scene, 1);
+                            setDrawPlaybackState(true, prevDur, persistSnap, 1);
                             switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true }).then(() => {
+                                setDrawPlaybackState(true, prevDur, persistSnap, 1);
                                 switchReady = true;
                                 fadeCrossStart = performance.now();
                             }).catch(() => {
+                                setDrawPlaybackState(true, prevDur, persistSnap, 1);
                                 switchReady = true;
                                 fadeCrossStart = performance.now();
                             });
@@ -1777,10 +1799,10 @@ export async function exportMovieToMp4({
 
                 if (tr.type === 'panplay' || tr.type === 'fly') {
                     const prevDrawings = prevScene.drawings || [];
-                    const prevDur = Math.max(0.5, Number(prevScene.duration) || 6);
+                    const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
 
-                    if (!trSwitched && prevDrawings.length > 0) {
-                        setDrawPlaybackState(true, prevDur, prevDrawings, Math.max(0, 1 - p * 2.5));
+                    if (prevDrawings.length > 0) {
+                        setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, nextScene, trSwitched ? 1 : p), 1);
                     } else {
                         setDrawPlaybackState(true, 0, []);
                     }
@@ -1813,10 +1835,12 @@ export async function exportMovieToMp4({
                         trSwitched = true;
                         trCrossStartSec = t;
                         compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
-                        setDrawPlaybackState(true, 0, []);
+                        const persistSnap = buildTransitionDrawings(prevScene, nextScene, 1);
+                        setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         currentSceneId = nextScene.id;
                         lastShownStep = -1;
                         await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                        setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         await waitForMapReadyForExport();
                     } else {
                         await waitForMapReadyForExport(800);
