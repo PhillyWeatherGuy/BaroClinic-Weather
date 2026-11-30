@@ -1590,7 +1590,6 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
     if (!skipLegend) {
         renderLegendToExportCanvas(expCtx, targetW, targetH);
     }
-}
 
 export async function exportMovieToMp4({
     fps = 30,
