@@ -1292,6 +1292,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
 
             if (tr.type === 'panplay' && !needsVisualCrossfade) {
                 await restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true });
+            }
         } else {
             await restoreSceneToMap(scene, nextScene, { forPlayback: true });
         }
