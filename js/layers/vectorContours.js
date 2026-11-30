@@ -1248,35 +1248,37 @@ async function loadMasterContourFile() {
         ? 'z500'
         : (param.startsWith('w') ? param.replace('w', 'z') : param);
 
+    const vQuery = (targetDate && runCycle) ? `?v=${targetDate}_${runCycle}` : '';
+
     if (memberRange && memberRange !== 'm01-m10') {
         if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json?v=${Date.now()}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json?v=${Date.now()}`);
+            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json${vQuery}`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json${vQuery}`);
         }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_contours_${memberRange}.json?v=${Date.now()}`);
+        urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_contours_${memberRange}.json${vQuery}`);
     }
 
     if (param === 'pva' || param === 'z500_anom') {
         if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleWithZ}_contours.json?v=${Date.now()}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleNoZ}_contours.json?v=${Date.now()}`);
+            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
         }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_contours.json?v=${Date.now()}`);
+        urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_contours.json${vQuery}`);
     } else if (param.startsWith('w')) {
         const zParam = param.replace('w', 'z');
         if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleWithZ}_contours.json?v=${Date.now()}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleNoZ}_contours.json?v=${Date.now()}`);
+            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
         }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_contours.json?v=${Date.now()}`);
+        urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_contours.json${vQuery}`);
     }
     if (targetDate && runCycle) {
-        if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleWithZ}_contours.json?v=${Date.now()}`);
-        if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleNoZ}_contours.json?v=${Date.now()}`);
+        if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
+        if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
     }
-    urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_contours.json?v=${Date.now()}`);
+    urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_contours.json${vQuery}`);
     if (param === '2t' || param.includes('temp')) {
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_tmp2m_contours.json?v=${Date.now()}`);
+        urlsToTry.push(`${stateManager.BASE_URL}${model}_tmp2m_contours.json${vQuery}`);
     }
 
     fetchPromise = (async () => {
@@ -1288,7 +1290,7 @@ async function loadMasterContourFile() {
                     if (data && data.steps) {
                         activeMasterContours = data;
                         if (data.binary?.file && typeof DecompressionStream !== 'undefined') {
-                            const binaryResp = await fetch(`${stateManager.BASE_URL}${data.binary.file}?v=${Date.now()}`).catch(() => null);
+                            const binaryResp = await fetch(`${stateManager.BASE_URL}${data.binary.file}${vQuery}`).catch(() => null);
                             if (binaryResp?.ok) {
                                 activeContourBinary = await decodeContourBinary(
                                     await binaryResp.arrayBuffer(),
