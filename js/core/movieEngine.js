@@ -38,14 +38,15 @@ import {
     setStepIndex,
     updateSliderTrackAndBounds
 } from '../components/viewerUI.js';
-import { syncBasemapColorInputs } from '../components/basemapEditor.js';
+import { syncBasemapColorInputs, syncBasemapEditorTheme } from '../components/basemapEditor.js';
 import {
     applyTheme,
     applyView,
     initLayer,
     renderFrame,
     getShaderLayer,
-    applyBasemapOverrides
+    applyBasemapOverrides,
+    updateBasemapStyle
 } from '../app.js';
 
 let mapRef = null;
@@ -460,7 +461,13 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
     isRestoring = true;
 
     try {
-        // 1. Theme & Units
+        // 1. Theme, Basemap Preset & Units
+        const targetPreset = scene.basemapPreset || 'default';
+        stateManager.activeBasemapPreset = targetPreset;
+        stateManager.basemapOverrides = scene.basemapOverrides
+            ? JSON.parse(JSON.stringify(scene.basemapOverrides))
+            : null;
+
         if (stateManager.currentTheme !== scene.theme) {
             stateManager.currentTheme = scene.theme;
             const themeBtn = document.getElementById('btn-theme-toggle');
@@ -484,36 +491,37 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             }
         }
 
-        // 2. Basemap Preset, Overrides & City Labels (await style load if style changed)
-        if (scene.basemapOverrides) {
-            stateManager.basemapOverrides = JSON.parse(JSON.stringify(scene.basemapOverrides));
+        // 2. Basemap Style, Overrides & City Labels (await style load if style URL changed)
+        let targetStyleUrl;
+        if (targetPreset === 'satellite') {
+            targetStyleUrl = './config/map_style_satellite.json';
+        } else if (targetPreset === 'street') {
+            targetStyleUrl = './config/map_style_street.json';
+        } else if (scene.mode === 'radar') {
+            targetStyleUrl = './config/style_radar.json';
+        } else {
+            targetStyleUrl = scene.theme === 'dark'
+                ? (scene.paramConfig?.map_style_dark || './config/style_dark.json')
+                : (scene.paramConfig?.map_style_light || scene.paramConfig?.map_style || './config/style_default.json');
         }
-        if (scene.basemapPreset && stateManager.activeBasemapPreset !== scene.basemapPreset) {
-            stateManager.activeBasemapPreset = scene.basemapPreset;
+
+        if (stateManager.currentMapStyle !== targetStyleUrl) {
             const styleDone = new Promise((res) => {
                 let done = false;
                 const finish = () => { if (!done) { done = true; res(); } };
                 mapRef?.once?.('style.load', finish);
                 setTimeout(finish, 1400);
             });
-            if (scene.basemapPreset === 'satellite') {
-                updateBasemapStyle('./config/map_style_satellite.json', true);
-            } else if (scene.basemapPreset === 'street') {
-                updateBasemapStyle('./config/map_style_street.json', true);
-            } else {
-                const defUrl = scene.theme === 'dark'
-                    ? (scene.paramConfig?.map_style_dark || './config/style_dark.json')
-                    : (scene.paramConfig?.map_style_light || './config/style_default.json');
-                updateBasemapStyle(defUrl, true);
-            }
+            updateBasemapStyle(targetStyleUrl, true);
             await styleDone;
         }
         try {
             if (mapRef) setBasemapLabelsVisibility(mapRef, scene.mode === 'radar');
             applyBasemapOverrides();
+            syncBasemapEditorTheme(stateManager.currentTheme || 'dark');
             syncBasemapColorInputs();
         } catch (e) {}
-
+        
         // 3. View (2D / 3D / Polar) & Camera
         if (stateManager.activeView !== scene.view) {
             applyView(scene.view);
