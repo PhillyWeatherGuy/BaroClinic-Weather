@@ -217,6 +217,19 @@ export function captureSceneSnapshot(existingScene = null) {
             pitch: mapRef ? mapRef.getPitch() : 0
         },
         cameraMotion: existingScene?.cameraMotion || 'still',
+        cameraAnim: existingScene?.cameraAnim
+            ? JSON.parse(JSON.stringify(existingScene.cameraAnim))
+            : {
+                pushEnabled: false,
+                driftEnabled: false,
+                endZoom: null,
+                pushCurve: 'variable',
+                pushExp: 2.2,
+                driftPath: 'smooth',
+                driftCurve: 'dynamic',
+                driftExp: 2.2,
+                waypoints: []
+            },
         whenDone: existingScene?.whenDone || 'keep',
 
         theme: stateManager.currentTheme || 'dark',
@@ -813,24 +826,179 @@ function applyFlyCamera(prevCam, nextCam, midpoint, pullBack, t) {
     mapRef.jumpTo({ center: [lng, lat], zoom, bearing, pitch });
 }
 
+export function evalSpeedCurve(t, mode = 'dynamic', exp = 2.2) {
+    const c = Math.max(0, Math.min(1, Number(t) || 0));
+    if (mode === 'linear') return c;
+    if (mode === 'exponential') {
+        const p = Math.max(0.2, Math.min(6.0, Number(exp) || 2.2));
+        return Math.pow(c, p);
+    }
+    return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+}
+
+function lngLatToMercPt(lng, lat) {
+    const cLat = Math.max(-85, Math.min(85, lat));
+    return {
+        x: (lng + 180) / 360,
+        y: 0.5 - Math.log(Math.tan(Math.PI / 4 + (cLat * Math.PI) / 360)) / (2 * Math.PI)
+    };
+}
+
+function mercPtToLngLat(x, y) {
+    const lng = x * 360 - 180;
+    const lat = (2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2) * (180 / Math.PI);
+    return [lng, lat];
+}
+
+function catmullRom1D(v0, v1, v2, v3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+        (2 * v1) +
+        (-v0 + v2) * t +
+        (2 * v0 - 5 * v1 + 4 * v2 - v3) * t2 +
+        (-v0 + 3 * v1 - 3 * v2 + v3) * t3
+    );
+}
+
+export function buildCameraPathSampler(waypoints = [], smooth = true) {
+    if (!Array.isArray(waypoints) || waypoints.length < 2) return null;
+
+    const mPts = waypoints.map((wp) => {
+        const m = lngLatToMercPt(wp.lng, wp.lat);
+        return { x: m.x, y: m.y, zoom: Number(wp.zoom) };
+    });
+
+    const samples = [];
+    const n = mPts.length;
+    const stepsPerSeg = smooth ? 28 : 1;
+
+    for (let i = 0; i < n - 1; i++) {
+        const p0 = mPts[Math.max(0, i - 1)];
+        const p1 = mPts[i];
+        const p2 = mPts[i + 1];
+        const p3 = mPts[Math.min(n - 1, i + 2)];
+
+        for (let s = 0; s < stepsPerSeg; s++) {
+            const st = s / stepsPerSeg;
+            let x, y, z;
+            if (smooth) {
+                x = catmullRom1D(p0.x, p1.x, p2.x, p3.x, st);
+                y = catmullRom1D(p0.y, p1.y, p2.y, p3.y, st);
+                const zRaw = catmullRom1D(p0.zoom, p1.zoom, p2.zoom, p3.zoom, st);
+                const zMin = Math.min(p1.zoom, p2.zoom);
+                const zMax = Math.max(p1.zoom, p2.zoom);
+                z = Math.max(zMin, Math.min(zMax, zRaw));
+            } else {
+                x = p1.x + (p2.x - p1.x) * st;
+                y = p1.y + (p2.y - p1.y) * st;
+                z = p1.zoom + (p2.zoom - p1.zoom) * st;
+            }
+            samples.push({ x, y, zoom: z, dist: 0 });
+        }
+    }
+    samples.push({ x: mPts[n - 1].x, y: mPts[n - 1].y, zoom: mPts[n - 1].zoom, dist: 0 });
+
+    let totalLen = 0;
+    for (let i = 1; i < samples.length; i++) {
+        totalLen += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y);
+        samples[i].dist = totalLen;
+    }
+
+    const sampleAt = (u) => {
+        const cu = Math.max(0, Math.min(1, u));
+        if (totalLen <= 1e-9) {
+            const last = samples[0];
+            return { center: mercPtToLngLat(last.x, last.y), zoom: last.zoom };
+        }
+        const targetDist = cu * totalLen;
+        let lo = 0;
+        let hi = samples.length - 1;
+        while (lo < hi - 1) {
+            const mid = (lo + hi) >> 1;
+            if (samples[mid].dist <= targetDist) lo = mid;
+            else hi = mid;
+        }
+        const a = samples[lo];
+        const b = samples[hi];
+        const segD = b.dist - a.dist;
+        const frac = segD > 1e-9 ? (targetDist - a.dist) / segD : 0;
+        const x = a.x + (b.x - a.x) * frac;
+        const y = a.y + (b.y - a.y) * frac;
+        const z = a.zoom + (b.zoom - a.zoom) * frac;
+        return { center: mercPtToLngLat(x, y), zoom: z };
+    };
+
+    return {
+        lngLatSamples: samples.map((s) => mercPtToLngLat(s.x, s.y)),
+        totalLen,
+        sampleAt
+    };
+}
+
+export function getSceneCameraAnim(scene) {
+    if (!scene) return null;
+    const base = scene.camera || { center: [-96.5, 38.5], zoom: 3.8 };
+    const ca = scene.cameraAnim || {};
+    const pushEnabled = ca.pushEnabled !== undefined ? Boolean(ca.pushEnabled) : (scene.cameraMotion === 'push' || scene.cameraMotion === 'both');
+    const driftEnabled = ca.driftEnabled !== undefined ? Boolean(ca.driftEnabled) : (scene.cameraMotion === 'drift' || scene.cameraMotion === 'both');
+    return {
+        pushEnabled,
+        driftEnabled,
+        endZoom: Number.isFinite(ca.endZoom) ? ca.endZoom : (base.zoom + 0.55),
+        pushCurve: ca.pushCurve || 'variable',
+        pushExp: Number.isFinite(ca.pushExp) ? ca.pushExp : 2.2,
+        driftPath: ca.driftPath || 'smooth',
+        driftCurve: ca.driftCurve || 'dynamic',
+        driftExp: Number.isFinite(ca.driftExp) ? ca.driftExp : 2.2,
+        waypoints: Array.isArray(ca.waypoints) ? ca.waypoints : []
+    };
+}
+
 export function applyCameraAtProgress(scene, progress) {
-    if (!mapRef || !scene?.camera || scene.cameraMotion === 'still') return;
+    if (!mapRef || !scene?.camera) return;
+    const anim = getSceneCameraAnim(scene);
+    if (!anim.pushEnabled && !anim.driftEnabled) return;
+
     const t = Math.max(0, Math.min(1, progress));
-    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     const base = scene.camera;
 
-    if (scene.cameraMotion === 'push') {
+    if (anim.driftEnabled) {
+        const u = evalSpeedCurve(t, anim.driftCurve, anim.driftExp);
+        if (anim.waypoints && anim.waypoints.length >= 2) {
+            const sampler = buildCameraPathSampler(anim.waypoints, anim.driftPath !== 'rigid');
+            if (sampler) {
+                const pt = sampler.sampleAt(u);
+                const z = anim.pushEnabled ? pt.zoom : base.zoom;
+                mapRef.jumpTo({
+                    center: pt.center,
+                    zoom: z,
+                    bearing: base.bearing,
+                    pitch: base.pitch
+                });
+                return;
+            }
+        }
+        // Fallback if Drift has < 2 waypoints configured
+        const spanDeg = 45 / Math.pow(2, Math.max(0, base.zoom - 2));
+        const z = anim.pushEnabled
+            ? base.zoom + (anim.endZoom - base.zoom) * evalSpeedCurve(t, anim.pushCurve, anim.pushExp)
+            : base.zoom;
         mapRef.jumpTo({
-            center: base.center,
-            zoom: base.zoom + 0.55 * ease,
+            center: [base.center[0] + spanDeg * 0.16 * u, base.center[1]],
+            zoom: z,
             bearing: base.bearing,
             pitch: base.pitch
         });
-    } else if (scene.cameraMotion === 'drift') {
-        const spanDeg = 45 / Math.pow(2, Math.max(0, base.zoom - 2));
+        return;
+    }
+
+    if (anim.pushEnabled) {
+        const u = evalSpeedCurve(t, anim.pushCurve, anim.pushExp);
+        const z = base.zoom + (anim.endZoom - base.zoom) * u;
         mapRef.jumpTo({
-            center: [base.center[0] + spanDeg * 0.16 * ease, base.center[1]],
-            zoom: base.zoom,
+            center: base.center,
+            zoom: z,
             bearing: base.bearing,
             pitch: base.pitch
         });
