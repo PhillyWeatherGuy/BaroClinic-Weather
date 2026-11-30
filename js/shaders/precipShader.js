@@ -446,7 +446,10 @@ export function createPrecipShaderLayer(mapInstance) {
                 if (locClip) gl.uniform4f(locClip, projData.clippingPlane[0], projData.clippingPlane[1], projData.clippingPlane[2], projData.clippingPlane[3]);
 
                 const locTrans = gl.getUniformLocation(program, 'u_projection_transition');
-                if (locTrans) gl.uniform1f(locTrans, projData.projectionTransition);
+                const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                    ? stateManager.globeFoldTransition
+                    : projData.projectionTransition;
+                if (locTrans) gl.uniform1f(locTrans, foldTrans);
             } else if (matrix) {
                 const locMat = gl.getUniformLocation(program, 'u_matrix');
                 if (locMat) gl.uniformMatrix4fv(locMat, false, matrix);
@@ -459,7 +462,9 @@ export function createPrecipShaderLayer(mapInstance) {
             gl.uniform1f(gl.getUniformLocation(program, 'u_isPixelated'), stateManager.activeModel === 'hrrr' ? 1.0 : 0.0);
 
             const isGlobeVariant = Boolean(shaderData && shaderData.variantName === 'globe');
-            const liveTrans = projData ? projData.projectionTransition : 0.0;
+            const liveTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                ? stateManager.globeFoldTransition
+                : (projData ? projData.projectionTransition : 0.0);
             const useGlobeMesh = isGlobeVariant || liveTrans > 0.0;
             const activeBuf = useGlobeMesh ? this.globeVertexBuffer : this.mercVertexBuffer;
             const drawCount = useGlobeMesh
