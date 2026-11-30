@@ -715,8 +715,8 @@ function updateAtmosphereHalo(matrix) {
     if (stateManager.activeView !== '3d' || !haloCanvas || !haloCtx || !matrix) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth * dpr;
-    const h = window.innerHeight * dpr;
+    const w = Math.round((haloCanvas.clientWidth || window.innerWidth) * dpr);
+    const h = Math.round((haloCanvas.clientHeight || window.innerHeight) * dpr);
 
     if (haloCanvas.width !== w || haloCanvas.height !== h) {
         haloCanvas.width = w;
