@@ -42,7 +42,9 @@ import { syncBasemapColorInputs } from '../components/basemapEditor.js';
 import {
     applyTheme,
     applyView,
-    setGlobeFoldProgress,
+    beginViewProjectionTransition,
+    endViewProjectionTransition,
+    syncGlobeFoldFromZoom,
     initLayer,
     renderFrame,
     getShaderLayer,
@@ -515,7 +517,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         } catch (e) {}
 
         // 3. View (2D / 3D / Polar) & Camera
-        if (stateManager.activeView !== scene.view) {
+        if (!opts.skipView && stateManager.activeView !== scene.view) {
             applyView(scene.view);
             document.querySelectorAll('.view-option-btn').forEach((b) => {
                 b.classList.toggle('active', b.getAttribute('data-view') === scene.view);
@@ -839,10 +841,13 @@ export function stopMoviePlayback(restoreCurrent = true) {
     if (previewState.matteEl) previewState.matteEl.style.display = 'none';
     hideTransitionCanvas();
     setDrawPlaybackState(false, 0, null);
+    stateManager.globeFoldRange = null;
+    stateManager.globeFoldTransition = null;
 
     if (wasActive && restoreCurrent && prevSceneId) {
         const sc = scenes.find((s) => s.id === prevSceneId);
         if (sc) {
+            applyView(sc.view);
             if (mapRef && sc.camera) mapRef.jumpTo(sc.camera);
             setStepIndex(sc.stepIndex || 0);
             renderFrame(sc.stepIndex || 0);
@@ -1180,8 +1185,8 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
             const isViewMorph = (prevScene.view === '2d' && scene.view === '3d') || (prevScene.view === '3d' && scene.view === '2d');
 
-            if (isViewMorph) {
-                setGlobeFoldProgress(prevScene.view === '2d' ? 0 : 1);
+            if (isViewMorph && (tr.type === 'panplay' || tr.type === 'fly')) {
+                beginViewProjectionTransition(prevScene.view, scene.view, prevScene.camera.zoom, scene.camera.zoom);
             }
 
             let dataSwitched = false;
@@ -1212,10 +1217,6 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                     updateLivePlayheadUI();
 
                     if (tr.type === 'panplay' || tr.type === 'fly') {
-                        if (isViewMorph) {
-                            setGlobeFoldProgress(getFoldProgress(prevScene.view, scene.view, ease));
-                        }
-
                         // Fade out drawings removed in the next scene, while keeping persisting ones at full opacity
                         if (prevDrawings.length > 0 && !switchPromise) {
                             setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, p), 1);
@@ -1245,14 +1246,18 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
                         }
 
-                        // Mid-flight visual switch (handles model/param, basemap, borders, city labels, callouts & highlight!)
-                        if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !dataSwitched) {
+                        if (isViewMorph) {
+                            syncGlobeFoldFromZoom();
+                        }
+
+                        // Mid-flight visual switch (only fade when model/param/highlight/theme actually differ)
+                        if (needsVisualCrossfade && p >= 0.45 && !dataSwitched) {
                             dataSwitched = true;
                             captureTransitionSnapshot();
                             renderTransitionVisual('fade', 0);
                             const persistSnap = buildTransitionDrawings(prevScene, scene, 1);
                             setDrawPlaybackState(true, prevDur, persistSnap, 1);
-                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true }).then(() => {
+                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, skipView: isViewMorph, forPlayback: true }).then(() => {
                                 setDrawPlaybackState(true, prevDur, persistSnap, 1);
                                 switchReady = true;
                                 fadeCrossStart = performance.now();
@@ -1284,7 +1289,10 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 previewState.rafId = requestAnimationFrame(trTick);
             });
 
-            if (tr.type === 'panplay' && !needsVisualCrossfade) {
+            if (isViewMorph) {
+                endViewProjectionTransition(scene.view);
+            }
+            if ((tr.type === 'panplay' || tr.type === 'fly') && !needsVisualCrossfade) {
                 await restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true });
             }
         } else {
@@ -1755,6 +1763,10 @@ export async function exportMovieToMp4({
                 const sc = seg.scene;
                 const scIdx = scenes.findIndex((s) => s.id === sc.id);
 
+                if (stateManager.globeFoldRange) {
+                    endViewProjectionTransition(sc.view);
+                }
+
                 if (currentSceneId !== sc.id) {
                     currentSceneId = sc.id;
                     lastShownStep = -1;
@@ -1803,11 +1815,16 @@ export async function exportMovieToMp4({
                 const sameData = prevScene.model === nextScene.model && prevScene.param === nextScene.param && (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null);
                 const needsVisualCrossfade = scenesDifferVisually(prevScene, nextScene);
 
+                const isViewMorph = (prevScene.view === '2d' && nextScene.view === '3d') || (prevScene.view === '3d' && nextScene.view === '2d');
+
                 if (activeTransId !== seg.sceneId) {
                     activeTransId = seg.sceneId;
                     trSwitched = false;
                     trCrossStartSec = null;
                     prevSnapCaptured = false;
+                    if (isViewMorph && (tr.type === 'panplay' || tr.type === 'fly')) {
+                        beginViewProjectionTransition(prevScene.view, nextScene.view, prevScene.camera.zoom, nextScene.camera.zoom);
+                    }
                 }
 
                 // Capture snapshot of outgoing scene once for overlay transitions
@@ -1824,11 +1841,6 @@ export async function exportMovieToMp4({
                 if (tr.type === 'panplay' || tr.type === 'fly') {
                     const prevDrawings = prevScene.drawings || [];
                     const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
-                    const isViewMorph = (prevScene.view === '2d' && nextScene.view === '3d') || (prevScene.view === '3d' && nextScene.view === '2d');
-
-                    if (isViewMorph) {
-                        setGlobeFoldProgress(getFoldProgress(prevScene.view, nextScene.view, ease));
-                    }
 
                     if (prevDrawings.length > 0) {
                         setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, nextScene, trSwitched ? 1 : p), 1);
@@ -1860,7 +1872,11 @@ export async function exportMovieToMp4({
                         applyFlyCamera(prevScene.camera, nextScene.camera, tr.midpoint, tr.pullBack, p);
                     }
 
-                    if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !trSwitched) {
+                    if (isViewMorph) {
+                        syncGlobeFoldFromZoom();
+                    }
+
+                    if (needsVisualCrossfade && p >= 0.45 && !trSwitched) {
                         trSwitched = true;
                         trCrossStartSec = t;
                         compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
@@ -1868,7 +1884,7 @@ export async function exportMovieToMp4({
                         setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         currentSceneId = nextScene.id;
                         lastShownStep = -1;
-                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
+                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, skipView: isViewMorph, forPlayback: true });
                         setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         await waitForMapReadyForExport();
                     } else {
@@ -1937,6 +1953,8 @@ export async function exportMovieToMp4({
     } finally {
         isExporting = false;
         exportCancelled = false;
+        stateManager.globeFoldRange = null;
+        stateManager.globeFoldTransition = null;
         document.body.classList.remove('movie-exporting');
         document.documentElement.style.zoom = savedZoomStyle;
         setDrawPlaybackState(false, 0, null);
