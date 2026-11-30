@@ -1167,6 +1167,9 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             const nextStartStep = scene.forecastPlay ? (scene.fromStepIndex ?? scene.stepIndex ?? 0) : (scene.stepIndex ?? 0);
             let lastTrStep = -1;
 
+            const prevDrawings = prevScene.drawings || [];
+            const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
+
             // Preload intermediate chunks for Pan & Play when both scenes share the same model/param
             if (tr.type === 'panplay' && sameData && stateManager.globalSteps?.length > 0) {
                 const steps = stateManager.globalSteps;
@@ -1186,16 +1189,13 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 }
             }
 
-            const prevDrawings = prevScene.drawings || [];
-            const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);(prevScene.view, scene.view, prevScene.camera.zoom, scene.camera.zoom);
-            }
-
             let dataSwitched = false;
             if (tr.type !== 'fly' && tr.type !== 'panplay') {
                 await restoreSceneToMap(scene, nextScene, { forPlayback: true });
             } else if (tr.type === 'panplay' && !needsVisualCrossfade) {
                 setDrawPlaybackState(true, prevDur, buildTransitionDrawings(prevScene, scene, 0), 1);
             }
+
             let switchPromise = null;
             let switchReady = false;
             let fadeCrossStart = 0;
@@ -1245,10 +1245,6 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             }
                         } else {
                             applyFlyCamera(prevScene.camera, scene.camera, tr.midpoint, tr.pullBack, p);
-                        }
-
-                        if (isViewMorph) {
-                            syncGlobeFoldFromZoom();
                         }
 
                         // Mid-flight visual switch (handles view, model/param, basemap, borders, city labels, callouts & highlight!)
