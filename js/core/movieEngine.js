@@ -42,9 +42,6 @@ import { syncBasemapColorInputs } from '../components/basemapEditor.js';
 import {
     applyTheme,
     applyView,
-    beginViewProjectionTransition,
-    endViewProjectionTransition,
-    syncGlobeFoldFromZoom,
     initLayer,
     renderFrame,
     getShaderLayer,
@@ -450,6 +447,7 @@ function stageNextSceneInBackground(nextScene) {
 
 function scenesDifferVisually(a, b) {
     if (!a || !b) return false;
+    if (a.view !== b.view) return true;
     if (a.model !== b.model || a.param !== b.param || (a.activeModelRun || null) !== (b.activeModelRun || null)) return true;
     if (a.basemapPreset !== b.basemapPreset || a.theme !== b.theme) return true;
     if (JSON.stringify(a.basemapOverrides || null) !== JSON.stringify(b.basemapOverrides || null)) return true;
@@ -517,7 +515,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         } catch (e) {}
 
         // 3. View (2D / 3D / Polar) & Camera
-        if (!opts.skipView && stateManager.activeView !== scene.view) {
+        if (stateManager.activeView !== scene.view) {
             applyView(scene.view);
             document.querySelectorAll('.view-option-btn').forEach((b) => {
                 b.classList.toggle('active', b.getAttribute('data-view') === scene.view);
@@ -688,6 +686,13 @@ function captureTransitionSnapshot() {
 
         if (typeof mapRef._render === 'function') {
             try { mapRef._render(); } catch (e) {}
+        }
+        if (stateManager.activeView === '3d') {
+            transCtx.drawImage(getGlobeStarCanvas(w, h), 0, 0, w, h);
+            const haloCvs = document.getElementById('globe-atmosphere-halo');
+            if (haloCvs && haloCvs.style.display !== 'none' && haloCvs.width > 0 && haloCvs.height > 0) {
+                transCtx.drawImage(haloCvs, 0, 0, w, h);
+            }
         }
         const mapCvs = mapRef.getCanvas();
         if (mapCvs && mapCvs.width > 0 && mapCvs.height > 0) {
@@ -1182,11 +1187,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             }
 
             const prevDrawings = prevScene.drawings || [];
-            const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
-            const isViewMorph = (prevScene.view === '2d' && scene.view === '3d') || (prevScene.view === '3d' && scene.view === '2d');
-
-            if (isViewMorph && (tr.type === 'panplay' || tr.type === 'fly')) {
-                beginViewProjectionTransition(prevScene.view, scene.view, prevScene.camera.zoom, scene.camera.zoom);
+            const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);(prevScene.view, scene.view, prevScene.camera.zoom, scene.camera.zoom);
             }
 
             let dataSwitched = false;
@@ -1250,14 +1251,14 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                             syncGlobeFoldFromZoom();
                         }
 
-                        // Mid-flight visual switch (only fade when model/param/highlight/theme actually differ)
-                        if (needsVisualCrossfade && p >= 0.45 && !dataSwitched) {
+                        // Mid-flight visual switch (handles view, model/param, basemap, borders, city labels, callouts & highlight!)
+                        if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !dataSwitched) {
                             dataSwitched = true;
                             captureTransitionSnapshot();
                             renderTransitionVisual('fade', 0);
                             const persistSnap = buildTransitionDrawings(prevScene, scene, 1);
                             setDrawPlaybackState(true, prevDur, persistSnap, 1);
-                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, skipView: isViewMorph, forPlayback: true }).then(() => {
+                            switchPromise = restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true }).then(() => {
                                 setDrawPlaybackState(true, prevDur, persistSnap, 1);
                                 switchReady = true;
                                 fadeCrossStart = performance.now();
@@ -1289,10 +1290,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 previewState.rafId = requestAnimationFrame(trTick);
             });
 
-            if (isViewMorph) {
-                endViewProjectionTransition(scene.view);
-            }
-            if ((tr.type === 'panplay' || tr.type === 'fly') && !needsVisualCrossfade) {
+            if (tr.type === 'panplay' && !needsVisualCrossfade) {
                 await restoreSceneToMap(scene, nextScene, { skipCamera: true, forPlayback: true });
             }
         } else {
@@ -1499,19 +1497,14 @@ function getGlobeStarCanvas(w, h) {
 function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSnapshot = null, trProgress = 0, trType = 'cut', skipLegend = false) {
     if (!mapRef) return;
     const isLight = document.body.classList.contains('light-mode');
-    const isFold = stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined;
-    const foldP = isFold ? stateManager.globeFoldTransition : (stateManager.activeView === '3d' ? 1 : 0);
-    const isGlobe = foldP > 0.001;
+    const isGlobe = stateManager.activeView === '3d';
     const isSpace = isGlobe || stateManager.activeView === 'polar';
 
-    expCtx.fillStyle = isSpace ? '#02040a' : (isLight ? '#f1f5f9' : '#02040a');
-    expCtx.fillRect(0, 0, targetW, targetH);
-
-    if (foldP > 0.001) {
-        expCtx.save();
-        expCtx.globalAlpha = Math.min(1, foldP);
+    if (isGlobe) {
         expCtx.drawImage(getGlobeStarCanvas(targetW, targetH), 0, 0);
-        expCtx.restore();
+    } else {
+        expCtx.fillStyle = isSpace ? '#02040a' : (isLight ? '#f1f5f9' : '#02040a');
+        expCtx.fillRect(0, 0, targetW, targetH);
     }
     
     // 1. Map Canvas (native 1920x1080 in movie-exporting)
@@ -1535,17 +1528,14 @@ function compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, trSna
         }
 
         // 0.5. 3D Globe Atmosphere Halo (drawn behind the globe canvas for proper occlusion)
-        if (foldP > 0.01) {
+        if (isGlobe) {
             const haloCvs = document.getElementById('globe-atmosphere-halo');
             if (haloCvs && haloCvs.style.display !== 'none' && haloCvs.width > 0 && haloCvs.height > 0) {
                 const hsx = (sx / mapCvs.width) * haloCvs.width;
                 const hsy = (sy / mapCvs.height) * haloCvs.height;
                 const hsw = (sw / mapCvs.width) * haloCvs.width;
                 const hsh = (sh / mapCvs.height) * haloCvs.height;
-                expCtx.save();
-                expCtx.globalAlpha = Math.min(1, foldP);
                 expCtx.drawImage(haloCvs, hsx, hsy, hsw, hsh, 0, 0, targetW, targetH);
-                expCtx.restore();
             }
         }
 
@@ -1763,10 +1753,6 @@ export async function exportMovieToMp4({
                 const sc = seg.scene;
                 const scIdx = scenes.findIndex((s) => s.id === sc.id);
 
-                if (stateManager.globeFoldRange) {
-                    endViewProjectionTransition(sc.view);
-                }
-
                 if (currentSceneId !== sc.id) {
                     currentSceneId = sc.id;
                     lastShownStep = -1;
@@ -1815,16 +1801,11 @@ export async function exportMovieToMp4({
                 const sameData = prevScene.model === nextScene.model && prevScene.param === nextScene.param && (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null);
                 const needsVisualCrossfade = scenesDifferVisually(prevScene, nextScene);
 
-                const isViewMorph = (prevScene.view === '2d' && nextScene.view === '3d') || (prevScene.view === '3d' && nextScene.view === '2d');
-
                 if (activeTransId !== seg.sceneId) {
                     activeTransId = seg.sceneId;
                     trSwitched = false;
                     trCrossStartSec = null;
                     prevSnapCaptured = false;
-                    if (isViewMorph && (tr.type === 'panplay' || tr.type === 'fly')) {
-                        beginViewProjectionTransition(prevScene.view, nextScene.view, prevScene.camera.zoom, nextScene.camera.zoom);
-                    }
                 }
 
                 // Capture snapshot of outgoing scene once for overlay transitions
@@ -1872,11 +1853,7 @@ export async function exportMovieToMp4({
                         applyFlyCamera(prevScene.camera, nextScene.camera, tr.midpoint, tr.pullBack, p);
                     }
 
-                    if (isViewMorph) {
-                        syncGlobeFoldFromZoom();
-                    }
-
-                    if (needsVisualCrossfade && p >= 0.45 && !trSwitched) {
+                    if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !trSwitched) {
                         trSwitched = true;
                         trCrossStartSec = t;
                         compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
@@ -1884,7 +1861,7 @@ export async function exportMovieToMp4({
                         setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         currentSceneId = nextScene.id;
                         lastShownStep = -1;
-                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, skipView: isViewMorph, forPlayback: true });
+                        await restoreSceneToMap(nextScene, scenes[seg.sceneIndex + 1] || null, { skipCamera: true, forPlayback: true });
                         setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         await waitForMapReadyForExport();
                     } else {
