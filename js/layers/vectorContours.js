@@ -498,7 +498,10 @@ const gpuLayer = {
         const map = gpu.map;
         const pd = arg && arg.defaultProjectionData;
         const sd = arg && arg.shaderData;
-        const globe = !!(pd && sd && pd.projectionTransition > 0);
+        const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+            ? stateManager.globeFoldTransition
+            : (pd ? pd.projectionTransition : 0);
+        const globe = !!(pd && sd && (foldTrans > 0 || pd.projectionTransition > 0));
 
         const zs = zoomStops(map.getZoom());
         const canvas = gl.canvas;
@@ -559,7 +562,7 @@ const gpuLayer = {
             gl.uniformMatrix4fv(U.pMatrix, false, new Float32Array(pd.mainMatrix));
             gl.uniform4f(U.pTile, ...pd.tileMercatorCoords);
             gl.uniform4f(U.pClip, ...pd.clippingPlane);
-            gl.uniform1f(U.pTrans, pd.projectionTransition);
+            gl.uniform1f(U.pTrans, foldTrans);
             gl.uniformMatrix4fv(U.pFallback, false, new Float32Array(pd.fallbackMatrix));
         } else {
             gl.uniformMatrix4fv(U.matrix, false, new Float32Array(m));
