@@ -711,10 +711,13 @@ function getGlobeScreenCircle(matrix, w, h) {
     return { cx, cy, r };
 }
 
-function updateAtmosphereHalo(matrix) {
-    const isTrans = stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined;
-    const isGlobeActive = stateManager.activeView === '3d' || (isTrans && stateManager.globeFoldTransition > 0.01);
-    if (!isGlobeActive || !haloCanvas || !haloCtx || !matrix) return;
+function updateAtmosphereHalo(matrix, liveTransition = 1.0) {
+    const trans = Math.max(0, Math.min(1, Number(liveTransition) || 0));
+    const isGlobeActive = stateManager.activeView === '3d' || trans > 0.01;
+    if (!isGlobeActive || !haloCanvas || !haloCtx || !matrix) {
+        if (haloCanvas && haloCtx) haloCtx.clearRect(0, 0, haloCanvas.width, haloCanvas.height);
+        return;
+    }
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.round((haloCanvas.clientWidth || window.innerWidth) * dpr);
@@ -737,7 +740,7 @@ function updateAtmosphereHalo(matrix) {
     const cy = circle.cy;
     const r = circle.r;
 
-    // 🌟 Thicker, multi-layered atmospheric rim glow drawn BEHIND the planet
+    // 🌟 Atmospheric rim glow drawn BEHIND the planet, synced to live fold transition
     const outerR = r * 1.22;
     const grad = haloCtx.createRadialGradient(cx, cy, r * 0.96, cx, cy, outerR);
     grad.addColorStop(0.00, 'rgba(56, 189, 248, 0.0)');
@@ -747,11 +750,8 @@ function updateAtmosphereHalo(matrix) {
     grad.addColorStop(0.85, 'rgba(2, 132, 199, 0.15)');
     grad.addColorStop(1.00, 'rgba(2, 6, 23, 0.0)');
 
-    const fadeAlpha = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
-        ? stateManager.globeFoldTransition
-        : 1.0;
     haloCtx.save();
-    haloCtx.globalAlpha = Math.max(0, Math.min(1, fadeAlpha));
+    haloCtx.globalAlpha = trans;
     haloCtx.fillStyle = grad;
     haloCtx.beginPath();
     haloCtx.arc(cx, cy, outerR, 0, Math.PI * 2);
@@ -759,39 +759,56 @@ function updateAtmosphereHalo(matrix) {
     haloCtx.restore();
 }
 
-export function setGlobeFoldProgress(progress) {
-    const p = Math.max(0, Math.min(1, Number(progress) || 0));
-    stateManager.globeFoldTransition = p;
+export function syncGlobeFoldFromZoom() {
+    const range = stateManager.globeFoldRange;
+    if (!range || !map) return stateManager.activeView === '3d' ? 1 : 0;
+
+    const z = map.getZoom();
+    const span = Math.max(0.01, range.maxZ - range.minZ);
+    const t = Math.max(0, Math.min(1, (range.maxZ - z) / span));
+    stateManager.globeFoldTransition = t;
 
     if (!haloCanvas) initAtmosphereHaloCanvas();
     if (haloCanvas) {
-        haloCanvas.style.display = p > 0.02 ? 'block' : 'none';
-        haloCanvas.style.opacity = String(p);
+        haloCanvas.style.display = t > 0.02 ? 'block' : 'none';
+        haloCanvas.style.opacity = String(t);
     }
-    document.body.classList.toggle('globe-view', p > 0.05);
+    document.body.classList.toggle('globe-view', t > 0.02);
+    return t;
+}
 
-    if (map) {
-        if (p > 0.001) {
-            if (map.getProjection()?.type !== 'globe' && typeof map.setProjection === 'function') {
-                map.setProjection({ type: 'globe' });
-            }
-            if (typeof map.setProjectionTransition === 'function') {
-                map.setProjectionTransition(p);
-            } else if (map.transform && typeof map.transform.setProjectionTransition === 'function') {
-                map.transform.setProjectionTransition(p);
-            }
-        } else {
-            if (map.getProjection()?.type !== 'mercator' && typeof map.setProjection === 'function') {
-                map.setProjection({ type: 'mercator' });
-            }
-            if (typeof map.setProjectionTransition === 'function') {
-                map.setProjectionTransition(0);
-            } else if (map.transform && typeof map.transform.setProjectionTransition === 'function') {
-                map.transform.setProjectionTransition(0);
-            }
-        }
-        map.triggerRepaint();
+export function beginViewProjectionTransition(fromView, toView, z0, z1) {
+    if (!map || typeof map.setProjection !== 'function') return;
+    const isFoldToGlobe = fromView === '2d' && toView === '3d';
+    const isUnfoldToFlat = fromView === '3d' && toView === '2d';
+    if (!isFoldToGlobe && !isUnfoldToFlat) return;
+
+    const zFlat = Math.max(z0, z1);
+    const zGlobe = Math.min(z0, z1);
+    const span = zFlat - zGlobe;
+
+    let minZ, maxZ;
+    if (span >= 0.8) {
+        // Delay folding until camera pulls back into altitude (and finish slightly before final settle)
+        maxZ = zFlat - span * 0.25;
+        minZ = zGlobe + span * 0.12;
+    } else {
+        minZ = zGlobe;
+        maxZ = Math.max(zGlobe + 0.4, zFlat);
     }
+
+    stateManager.globeFoldRange = { minZ, maxZ };
+    syncGlobeFoldFromZoom();
+
+    map.setProjection({
+        type: ['interpolate', ['linear'], ['zoom'], minZ, 'vertical-perspective', maxZ, 'mercator']
+    });
+}
+
+export function endViewProjectionTransition(finalView) {
+    stateManager.globeFoldRange = null;
+    stateManager.globeFoldTransition = null;
+    applyView(finalView);
 }
 
 function initAtmosphereHaloCanvas() {
@@ -1217,6 +1234,7 @@ function applyRadarTheme(theme) {
  */
 export function applyView(targetView) {
     stateManager.activeView = targetView;
+    stateManager.globeFoldRange = null;
     stateManager.globeFoldTransition = null;
 
     document.body.classList.toggle('globe-view', targetView === '3d');
@@ -1413,15 +1431,18 @@ export function initLayer(shaderType = null) {
 
     const originalRender = customShaderLayer.render.bind(customShaderLayer);
     customShaderLayer.render = (gl, matrixOrArgs) => {
+        const liveTrans = stateManager.globeFoldRange
+            ? syncGlobeFoldFromZoom()
+            : (stateManager.activeView === '3d' ? 1.0 : 0.0);
         originalRender(gl, matrixOrArgs);
-        if (stateManager.activeView === '3d') {
+        if (stateManager.activeView === '3d' || liveTrans > 0.01) {
             const isV5 = Boolean(matrixOrArgs && (matrixOrArgs.defaultProjectionData || matrixOrArgs.shaderData));
             const projData = isV5 ? matrixOrArgs.defaultProjectionData : null;
             const matrix = isV5 
                 ? (matrixOrArgs.modelViewProjectionMatrix || projData?.mainMatrix) 
                 : matrixOrArgs;
             lastGlobeMatrix = matrix;
-            updateAtmosphereHalo(matrix);
+            updateAtmosphereHalo(matrix, liveTrans);
         }
     };
 
