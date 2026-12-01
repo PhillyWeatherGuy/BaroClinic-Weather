@@ -806,6 +806,16 @@ function initAtmosphereHaloCanvas() {
 }
 
 function updateModeNavigation(activeMode) {
+    const modeLabels = {
+        modelViewer: 'Models',
+        radar: 'Radar',
+        satellite: 'Satellite',
+        tropics: 'Tropics'
+    };
+    const mobileModeSpan = document.querySelector('#btn-mobile-mode-toggle span');
+    if (mobileModeSpan) {
+        mobileModeSpan.textContent = modeLabels[activeMode] || 'Models';
+    }
     document.querySelectorAll('.mode-nav-btn').forEach((button) => {
         button.classList.toggle('active', button.dataset.mode === activeMode);
     });
@@ -1767,8 +1777,35 @@ initHubTransition((selectedMode) => {
     switchAppMode(selectedMode);
 });
 
+const mobileModeBtn = document.getElementById('btn-mobile-mode-toggle');
+const modeNavEl = document.querySelector('.mode-nav');
+
+if (mobileModeBtn && modeNavEl) {
+    mobileModeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = modeNavEl.classList.toggle('mobile-open');
+        mobileModeBtn.classList.toggle('open', isOpen);
+        mobileModeBtn.setAttribute('aria-expanded', String(isOpen));
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!modeNavEl.contains(e.target) && !mobileModeBtn.contains(e.target)) {
+            modeNavEl.classList.remove('mobile-open');
+            mobileModeBtn.classList.remove('open');
+            mobileModeBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+
 document.querySelectorAll('.mode-nav-btn').forEach((button) => {
-    button.addEventListener('click', () => switchAppMode(button.dataset.mode));
+    button.addEventListener('click', () => {
+        if (modeNavEl && mobileModeBtn) {
+            modeNavEl.classList.remove('mobile-open');
+            mobileModeBtn.classList.remove('open');
+            mobileModeBtn.setAttribute('aria-expanded', 'false');
+        }
+        switchAppMode(button.dataset.mode);
+    });
 });
 
 initViewerUI(
