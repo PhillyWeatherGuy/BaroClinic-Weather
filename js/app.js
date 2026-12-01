@@ -7,6 +7,7 @@ import { createPrecipShaderLayer } from './shaders/precipShader.js';
 import { createPrecipTypeShaderLayer } from './shaders/precipTypeShader.js';
 import { initHubTransition } from './components/homeScreen.js';
 import { createHrrrShaderLayer } from './shaders/hrrrShader.js';
+import { createEnsembleShaderLayer } from './shaders/ensembleShader.js';
 import { 
     initViewerUI, 
     syncTimelineWithManifest, 
@@ -17,6 +18,13 @@ import {
     showToast, 
     hideToast 
 } from './components/viewerUI.js';
+import { 
+    syncBasemapEditorTheme, 
+    setBasemapPresetCallback,
+    setBasemapEditorChangeCallback,
+    syncBasemapColorInputs,
+    updateBasemapZoomReadout
+} from './components/basemapEditor.js';
 
 // 🌟 Universal overlays
 import { 
@@ -25,10 +33,21 @@ import {
     sampleBilinearValue, 
     formatParameterValue,
     destroyCityOverlay,
-    setBasemapLabelsVisibility 
-} from './layers/cityOverlay.js'; 
-import { initVectorContours, updateVectorContours, preloadAllContours } from './layers/vectorContours.js';
-import { initPolarMap, updatePolarFrame, updatePolarPalette, showPolarMap, hidePolarMap, clearPolarTextures, zoomPolarAtPoint } from './layers/polarMap.js';
+    setBasemapLabelsVisibility,
+    refreshCityOverlayStyles,
+    updateCityPositions 
+} from './layers/cityOverlay.js';
+import { initVectorContours, updateVectorContours, preloadAllContours, setContourActiveMember, getActiveContourFeatures, setContourGridMode, ensureEnsembleContourLayer } from './layers/vectorContours.js';
+import { initPolarMap, updatePolarFrame, updatePolarPalette, showPolarMap, hidePolarMap, clearPolarTextures, zoomPolarAtPoint, setPolarContourFeatures } from './layers/polarMap.js';
+import {
+    initHighlightOverlay,
+    applyHighlightLayers,
+    isHighlightPickingActive
+} from './layers/highlightOverlay.js';
+import { initLegendOverlay, updateLegendOverlay } from './layers/legendOverlay.js';
+import { initDrawOverlay } from './layers/drawOverlay.js';
+import { initLegendEditor } from './components/legendEditor.js';
+import { initMovieEditor } from './components/movieEditor.js';
 
 // 🛰️ Real-Time Radar Engine
 import { initRadarMode, destroyRadarMode, updateRadarUnitLabels } from './components/radarUI.js';
@@ -46,9 +65,29 @@ let isFirstLoad = true; // 🌟 Forces default model/param on initial site load
 // 🌟 Dedicated Atmosphere Canvas (Placed BEHIND MapLibre canvas for draw-order occlusion)
 let haloCanvas = null;
 let haloCtx = null;
+let lastGlobeMatrix = null;
+
+// =========================================================================
+// 🌟 ENSEMBLE VIEWER INTERNAL MAPS & STATE (START)
+// =========================================================================
+
+let staticBasemapCanvas = null;
+let staticOverlayCanvas = null;
+let isBasemapCaptured = false;
+let basemapLayerIds = [];
+let basemapMap = null;
+let basemapMapReady = false;
+
+// 🌟 Hidden map that renders ONLY the ensemble weather (empty style, camera synced to the live map)
+let weatherMap = null;
+let weatherMapReady = false;
+let weatherMapContainer = null;
+
+let linesMap = null;
+let linesMapReady = false;
+let linesContainer = null;
 
 const popup = new maplibregl.Popup({ closeButton: false });
-
 const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
 
 const map = new maplibregl.Map({
@@ -56,13 +95,619 @@ const map = new maplibregl.Map({
     style: './config/style_default.json',
     center: [-96.5, 38.5], 
     zoom: isMobileViewport ? 3.2 : 3.8,
-    keyboard: false
+    pixelRatio: isMobileViewport ? Math.min(window.devicePixelRatio || 1, 1.75) : (window.devicePixelRatio || 1),
+    maxTileCacheSize: isMobileViewport ? 24 : null,
+    keyboard: false,
+    preserveDrawingBuffer: true
 });
 
-/**
- * 🌟 DERIVES THE EXACT ON-SCREEN PIXEL BOUNDARY OF THE 3D GLOBE DIRECTLY FROM CAMERA MATRIX
- * Guaranteed to stay 100% locked to the perimeter across all zoom levels, rotations, and screen sizes!
- */
+function syncBasemapMapCamera() {
+    if (!basemapMap || !basemapMapReady) return;
+    const proj = map.getProjection ? map.getProjection() : null;
+    if (proj && basemapMap.setProjection && basemapMap.getProjection()?.type !== proj.type) basemapMap.setProjection(proj);
+    basemapMap.jumpTo({
+        center: map.getCenter(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+    });
+}
+
+function buildLinesStyle() {
+    const st = basemapMap.getStyle();
+    return { ...st, layers: (st.layers || []).filter(l => l.type === 'line' && /boundary|coast|outline/i.test(l.id)) };
+}
+
+function initLinesMap() {
+    if (linesMap || !basemapMap || !basemapMapReady) return;
+    linesContainer = document.createElement('div');
+    linesContainer.style.cssText = 'position:fixed;left:-10000px;top:0;width:100px;height:100px;pointer-events:none';
+    document.body.appendChild(linesContainer);
+    linesMap = new maplibregl.Map({
+        container: linesContainer, 
+        style: buildLinesStyle(),
+        center: map.getCenter(), 
+        zoom: map.getZoom(),
+        interactive: false, 
+        attributionControl: false, 
+        preserveDrawingBuffer: true
+    });
+    linesMap.once('load', () => { 
+        linesMapReady = true; 
+        if (isDrawingEnsemble) queueEnsembleRender();
+    });
+}
+
+function renderLinesMap() {
+    if (!linesMap || !linesMapReady) return null;
+    const c = map.getCanvas();
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    if (!w || !h) return null;
+
+    const wPx = `${w}px`;
+    const hPx = `${h}px`;
+    if (linesContainer.style.width !== wPx || linesContainer.style.height !== hPx) {
+        linesContainer.style.width = wPx;
+        linesContainer.style.height = hPx;
+        linesMap.resize();
+    }
+
+    const proj = map.getProjection ? map.getProjection() : null;
+    if (proj && linesMap.getProjection()?.type !== proj.type) linesMap.setProjection(proj);
+    linesMap.jumpTo({ center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+    linesMap._render();
+    const lc = linesMap.getCanvas();
+    return (lc.width === c.width && lc.height === c.height) ? lc : null;
+}
+
+function syncBasemapMapSize() {
+    if (!basemapMap) return false;
+    const c = map.getCanvas();
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return false;
+    const el = basemapMap.getContainer();
+    el.style.width = `${w}px`;
+    el.style.height = `${h}px`;
+    basemapMap.resize();
+    return true;
+}
+
+function initBasemapMap() {
+    if (basemapMap) return;
+
+    const container = document.createElement('div');
+    container.id = 'basemap-render-map';
+    container.style.position = 'fixed';
+    container.style.left = '-10000px';
+    container.style.top = '0';
+    container.style.width = '100vw';
+    container.style.height = '100vh';
+    container.style.pointerEvents = 'none';
+    document.body.appendChild(container);
+
+    basemapMap = new maplibregl.Map({
+        container,
+        style: stateManager.currentMapStyle || './config/style_default.json',
+        center: map.getCenter(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+        interactive: false,
+        attributionControl: false,
+        preserveDrawingBuffer: true
+    });
+
+    basemapMap.once('load', () => {
+        basemapMapReady = true;
+        setBasemapLabelsVisibility(basemapMap, false);
+        syncBasemapMapCamera();
+        isBasemapCaptured = false;
+        initLinesMap();
+        if (isDrawingEnsemble) queueEnsembleRender();
+    });
+}
+
+function updateBasemapMapStyle(styleUrl) {
+    if (!basemapMap || !styleUrl) return;
+    basemapMapReady = false;
+    basemapMap.once('style.load', () => {
+        basemapMapReady = true;
+        setBasemapLabelsVisibility(basemapMap, false);
+        syncBasemapMapCamera();
+        isBasemapCaptured = false;
+        if (linesMap) {
+            linesMapReady = false;
+            linesMap.once('style.load', () => {
+                linesMapReady = true;
+                if (isDrawingEnsemble) queueEnsembleRender();
+            });
+            linesMap.setStyle(buildLinesStyle());
+        }
+    });
+    basemapMap.setStyle(styleUrl);
+}
+
+function syncWeatherMapSize() {
+    if (!weatherMapContainer) return false;
+    const c = map.getCanvas();
+    const w = c.clientWidth;
+    const h = c.clientHeight;
+    if (!w || !h) return false;
+    if (weatherMapContainer.style.width !== `${w}px` || weatherMapContainer.style.height !== `${h}px`) {
+        weatherMapContainer.style.width = `${w}px`;
+        weatherMapContainer.style.height = `${h}px`;
+        if (weatherMap) weatherMap.resize();
+    }
+    return true;
+}
+
+function syncWeatherMapCamera() {
+    if (!weatherMap || !weatherMapReady) return;
+    const proj = map.getProjection ? map.getProjection() : null;
+    if (proj && weatherMap.setProjection && weatherMap.getProjection()?.type !== proj.type) weatherMap.setProjection(proj);
+    weatherMap.jumpTo({
+        center: map.getCenter(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+    });
+}
+
+function initWeatherMap() {
+    if (weatherMap) return;
+
+    weatherMapContainer = document.createElement('div');
+    weatherMapContainer.id = 'weather-render-map';
+    weatherMapContainer.style.cssText = 'position:fixed;left:-10000px;top:0;pointer-events:none;';
+    document.body.appendChild(weatherMapContainer);
+    syncWeatherMapSize();
+
+    weatherMap = new maplibregl.Map({
+        container: weatherMapContainer,
+        style: { version: 8, sources: {}, layers: [] },
+        center: map.getCenter(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+        interactive: false,
+        attributionControl: false,
+        preserveDrawingBuffer: true
+    });
+
+    weatherMap.once('load', () => {
+        weatherMapReady = true;
+        syncWeatherMapCamera();
+    });
+}
+
+function destroyEnsembleMaps() {
+    if (linesMap) {
+        try { linesMap.remove(); } catch (e) {}
+        linesMap = null;
+        linesMapReady = false;
+    }
+    if (linesContainer) {
+        linesContainer.remove();
+        linesContainer = null;
+    }
+    if (basemapMap) {
+        try { basemapMap.remove(); } catch (e) {}
+        basemapMap = null;
+        basemapMapReady = false;
+    }
+    const bmEl = document.getElementById('basemap-render-map');
+    if (bmEl) bmEl.remove();
+    if (weatherMap) {
+        try { weatherMap.remove(); } catch (e) {}
+        weatherMap = null;
+        weatherMapReady = false;
+    }
+    if (weatherMapContainer) {
+        weatherMapContainer.remove();
+        weatherMapContainer = null;
+    }
+    isBasemapCaptured = false;
+    staticBasemapCanvas = null;
+    staticOverlayCanvas = null;
+}
+
+function addEnsembleLayerToWeatherMap(layer) {
+    const add = () => {
+        if (customShaderLayer !== layer) return;
+        if (weatherMap.getLayer('weather-gpu-shader')) weatherMap.removeLayer('weather-gpu-shader');
+        weatherMap.addLayer(layer);
+        initVectorContours(weatherMap, () => queueEnsembleRender());
+        ensureEnsembleContourLayer();
+
+        for (const chunkIdx in stateManager.loadedChunkBitmaps) {
+            const volume = stateManager.loadedChunkBitmaps[chunkIdx];
+            if (volume) layer.preloadChunkTexture(Number(chunkIdx), volume);
+        }
+        if (stateManager.activeFrameState) layer.updateFrame(stateManager.activeFrameState);
+        queueEnsembleRender();
+    };
+    if (weatherMapReady) add();
+    else weatherMap.once('load', add);
+}
+
+// 🌟 ULTRA-FAST 60 FPS 10-MEMBER SYNCHRONIZED RENDER ENGINE
+let isDrawingEnsemble = false;
+let isRenderingEnsemble = false;
+let ensembleRenderRequested = false;
+let cachedCardCanvases = null;
+let cachedTargetSize = null;
+let expandedEnsembleMember = null;
+const ENSEMBLE_RANGE_MODELS = new Set([
+    'aifs_ens',
+    'aifs_ens_11_20',
+    'aifs_ens_21_30',
+    'aifs_ens_31_40',
+    'aifs_ens_41_50'
+]);
+
+function isEnsembleRangeModel(modelId = stateManager.activeModel) {
+    return ENSEMBLE_RANGE_MODELS.has(modelId);
+}
+
+function getContourTargetMap() {
+    return isEnsembleRangeModel() ? (weatherMap || map) : map;
+}
+
+function setExpandedEnsembleMember(memberIndex = null) {
+    if (!isDrawingEnsemble) return;
+
+    expandedEnsembleMember = expandedEnsembleMember === memberIndex ? null : memberIndex;
+    const grid = document.getElementById('ensemble-grid');
+    if (!grid) return;
+
+    grid.classList.toggle('is-expanded', expandedEnsembleMember !== null);
+    grid.style.display = expandedEnsembleMember === null ? 'grid' : 'block';
+    grid.querySelectorAll('.map-card').forEach((card, index) => {
+        const isExpanded = expandedEnsembleMember === index;
+        card.classList.toggle('is-expanded', isExpanded);
+        card.classList.toggle('is-collapsed', expandedEnsembleMember !== null && !isExpanded);
+        const button = card.querySelector('.ensemble-expand-btn');
+        if (button) {
+            const action = isExpanded ? 'Collapse' : 'Expand';
+            button.setAttribute('aria-label', `${action} ${card.dataset.member}`);
+            button.title = `${action} ${card.dataset.member}`;
+            button.textContent = isExpanded ? '🗗' : '⛶';
+        }
+    });
+
+    cachedTargetSize = null;
+    const cards = getCardCanvases();
+    cards.forEach(item => item.ctx.clearRect(0, 0, item.canvas.width, item.canvas.height));
+    queueEnsembleRender();
+}
+
+window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && expandedEnsembleMember !== null) {
+        event.preventDefault();
+        setExpandedEnsembleMember(null);
+    }
+});
+
+function getCardCanvases() {
+    if (cachedCardCanvases && cachedCardCanvases.length === 10) {
+        return cachedCardCanvases;
+    }
+    const cards = document.querySelectorAll('.map-card');
+    cachedCardCanvases = Array.from(cards).map((card, index) => {
+        const expandButton = card.querySelector('.ensemble-expand-btn');
+        if (expandButton && !expandButton.dataset.bound) {
+            expandButton.dataset.bound = 'true';
+            expandButton.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                setExpandedEnsembleMember(index);
+            });
+        }
+        let canvas = card.querySelector('canvas');
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvas.style.width = '100%';
+            canvas.style.height = '100%';
+            canvas.style.display = 'block';
+            canvas.style.borderRadius = '6px';
+            card.appendChild(canvas);
+        }
+        return { card, canvas, ctx: canvas.getContext('2d') };
+    });
+    return cachedCardCanvases;
+}
+
+function updateCachedDimensions() {
+    const cardList = getCardCanvases();
+    if (!cardList || cardList.length === 0) return null;
+    const visibleCard = cardList.find(item => {
+        const rect = item.card.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    });
+    if (!visibleCard) return null;
+    const rect = visibleCard.card.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+
+    const dpr = window.devicePixelRatio || 1;
+    cachedTargetSize = {
+        w: Math.floor(rect.width * dpr),
+        h: Math.floor(rect.height * dpr)
+    };
+    return cachedTargetSize;
+}
+
+// 🌟 Border/coast lines only, on a transparent canvas, drawn ABOVE the weather in each card
+function captureBasemapOverlay() {
+    const mapCanvas = map.getCanvas();
+    if (!staticOverlayCanvas) staticOverlayCanvas = document.createElement('canvas');
+    staticOverlayCanvas.width = mapCanvas.width;
+    staticOverlayCanvas.height = mapCanvas.height;
+
+    const hidden = [];
+    for (const layer of (basemapMap.getStyle().layers || [])) {
+        const keep = layer.type === 'line' && /boundary|coast|outline/i.test(layer.id);
+        if (keep || basemapMap.getLayoutProperty(layer.id, 'visibility') === 'none') continue;
+        basemapMap.setLayoutProperty(layer.id, 'visibility', 'none');
+        hidden.push(layer.id);
+    }
+
+    basemapMap._render();
+    staticOverlayCanvas.getContext('2d').drawImage(basemapMap.getCanvas(), 0, 0);
+
+    hidden.forEach(id => basemapMap.setLayoutProperty(id, 'visibility', 'visible'));
+}
+
+function captureBasemap() {
+    if (!map) return;
+    const mapCanvas = map.getCanvas();
+    if (!staticBasemapCanvas) {
+        staticBasemapCanvas = document.createElement('canvas');
+    }
+    staticBasemapCanvas.width = mapCanvas.width;
+    staticBasemapCanvas.height = mapCanvas.height;
+
+    if (basemapMap && basemapMapReady) {
+        if (!syncBasemapMapSize()) return;
+        const bc = basemapMap.getCanvas();
+        if (bc.width !== mapCanvas.width || bc.height !== mapCanvas.height) return;
+        syncBasemapMapCamera();
+        basemapMap._render();
+        if (!map.isMoving() && !basemapMap.areTilesLoaded()) return;
+        staticBasemapCanvas.getContext('2d').drawImage(basemapMap.getCanvas(), 0, 0);
+        if (!map.isMoving()) captureBasemapOverlay();
+        isBasemapCaptured = true;
+        return;
+    }
+    if (!map.isStyleLoaded()) return;
+
+    const toggleWeather = (show) => {
+        const vis = show ? 'visible' : 'none';
+        if (map.style._layers['weather-gpu-shader']) map.style._layers['weather-gpu-shader'].visibility = vis;
+        if (map.style._layers['contour-gpu-layer']) map.style._layers['contour-gpu-layer'].visibility = vis;
+        if (map.style._layers['contour-master-label-layer']) map.style._layers['contour-master-label-layer'].visibility = vis;
+    };
+
+    toggleWeather(false);
+    map._render(); 
+    
+    const ctx = staticBasemapCanvas.getContext('2d');
+    ctx.drawImage(mapCanvas, 0, 0);
+    
+    toggleWeather(true);
+    isBasemapCaptured = true;
+}
+
+function toggleBasemapLayers(show) {
+    if (!map || !map.isStyleLoaded() || basemapLayerIds.length === 0) return;
+    const vis = show ? 'visible' : 'none';
+    basemapLayerIds.forEach(id => {
+        const layer = map.style._layers[id];
+        if (layer) layer.visibility = vis;
+    });
+}
+
+function toggleEnsembleContours(show) {
+    if (!map || !map.isStyleLoaded()) return;
+    const vis = show ? 'visible' : 'none';
+    ['contour-gpu-layer', 'contour-master-label-layer'].forEach(id => {
+        const layer = map.style._layers[id];
+        if (layer) layer.visibility = vis;
+    });
+}
+
+// 🌟 Single-flight throttle: prevents any exponential queue accumulation during rapid pan/zoom
+function queueEnsembleRender() {
+    if (!isDrawingEnsemble) return;
+    if (isRenderingEnsemble) {
+        ensembleRenderRequested = true;
+        return;
+    }
+    ensembleRenderRequested = false;
+    requestAnimationFrame(renderAllEnsembleMembers);
+}
+
+// 🌟 POLARWEATHER-STYLE SINGLE-PASS VIEWPORT RENDERER
+export async function renderAllEnsembleMembers() {
+    if (!isDrawingEnsemble || !customShaderLayer || typeof customShaderLayer.setGridMode !== 'function' || !weatherMapReady) return;
+    if (isRenderingEnsemble) {
+        ensembleRenderRequested = true;
+        return;
+    }
+
+    isRenderingEnsemble = true;
+
+    try {
+        const cardList = getCardCanvases();
+        const mapCanvas = map.getCanvas();
+        if (!mapCanvas || cardList.length === 0) return;
+
+        let size = cachedTargetSize || updateCachedDimensions();
+        if (!size) return;
+
+        const targetW = size.w;
+        const targetH = size.h;
+
+        const srcAspect = mapCanvas.width / mapCanvas.height;
+        const dstAspect = targetW / targetH;
+        let sx = 0, sy = 0, sWidth = mapCanvas.width, sHeight = mapCanvas.height;
+
+        if (srcAspect > dstAspect) {
+            sWidth = mapCanvas.height * dstAspect;
+            sx = (mapCanvas.width - sWidth) / 2;
+        } else {
+            sHeight = mapCanvas.width / dstAspect;
+            sy = (mapCanvas.height - sHeight) / 2;
+        }
+
+        // 🌟 1. Capture basemap overlay lines once when map settles
+        if (!isBasemapCaptured) {
+            captureBasemap();
+        }
+
+        // 🌟 2. Sync hidden weather-only map camera to live viewport
+        if (!syncWeatherMapSize()) return;
+        syncWeatherMapCamera();
+        const weatherCanvas = weatherMap.getCanvas();
+
+        const mapRect = mapCanvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const boxRects = cardList.map(item => {
+            const rect = item.canvas.getBoundingClientRect();
+            return {
+                x: Math.floor((rect.left - mapRect.left) * dpr),
+                y: Math.floor((mapRect.bottom - rect.bottom) * dpr),
+                w: Math.floor(rect.width * dpr),
+                h: Math.floor(rect.height * dpr)
+            };
+        });
+
+        // 🌟 3. Render all 10 members + vector contours onto weatherMap
+        const gridSourceRect = {
+            x: sx,
+            y: sy,
+            w: sWidth,
+            h: sHeight,
+            canvasW: weatherCanvas.width,
+            canvasH: weatherCanvas.height
+        };
+        ensureEnsembleContourLayer();
+        customShaderLayer.setGridMode(true, boxRects, gridSourceRect);
+        setContourGridMode(true, boxRects, gridSourceRect);
+
+        if (typeof weatherMap.redraw === 'function') weatherMap.redraw();
+        else weatherMap._render();
+
+        customShaderLayer.setGridMode(false, null);
+        setContourGridMode(false, null);
+
+        // 🌟 4. Render state/country/coastline borders directly via linesMap
+        const linesCanvas = renderLinesMap() || staticOverlayCanvas;
+
+        // 🌟 5. Composite onto each card: neutral base + weather/contours + borders
+        cardList.forEach((item, memberIndex) => {
+            const cvs = item.canvas;
+            if (cvs.width !== targetW || cvs.height !== targetH) {
+                cvs.width = targetW;
+                cvs.height = targetH;
+            }
+
+            const box = boxRects[memberIndex];
+            const weatherX = box?.x || 0;
+            const weatherY = box ? weatherCanvas.height - box.y - box.h : 0;
+            const weatherW = box?.w || weatherCanvas.width;
+            const weatherH = box?.h || weatherCanvas.height;
+
+            item.ctx.fillStyle = stateManager.currentTheme === 'dark' ? '#3b4148' : '#d9dde1';
+            item.ctx.fillRect(0, 0, targetW, targetH);
+
+            item.ctx.drawImage(
+                weatherCanvas,
+                weatherX, weatherY, weatherW, weatherH,
+                0, 0, targetW, targetH
+            );
+
+            if (linesCanvas) {
+                item.ctx.drawImage(linesCanvas, sx, sy, sWidth, sHeight, 0, 0, targetW, targetH);
+            }
+        });
+
+    } finally {
+        isRenderingEnsemble = false;
+        if (ensembleRenderRequested && isDrawingEnsemble) {
+            ensembleRenderRequested = false;
+            requestAnimationFrame(renderAllEnsembleMembers);
+        }
+    }
+}
+
+function syncEnsembleGrid() {
+    const grid = document.getElementById('ensemble-grid');
+    if (!grid) return;
+    
+    const shouldShow = stateManager.activeMode === 'modelViewer' && isEnsembleRangeModel();
+    if (!shouldShow && expandedEnsembleMember !== null) {
+        expandedEnsembleMember = null;
+        grid.classList.remove('is-expanded');
+    }
+    grid.style.display = shouldShow ? (expandedEnsembleMember === null ? 'grid' : 'block') : 'none';
+    
+    isDrawingEnsemble = shouldShow;
+    cachedCardCanvases = null;
+    cachedTargetSize = null;
+    
+    if (shouldShow) {
+        updateCachedDimensions();
+        setTimeout(queueEnsembleRender, 80);
+    }
+}
+
+function drawEnsembleBoxes(targetMemberIndex = null) {
+    if (!isDrawingEnsemble) return;
+
+    const mapCanvas = map.getCanvas();
+    if (!mapCanvas) return;
+
+    const cardList = getCardCanvases();
+    if (cardList.length === 0) return;
+
+    let size = cachedTargetSize || updateCachedDimensions();
+    if (!size) return;
+
+    const targetW = size.w;
+    const targetH = size.h;
+
+    const srcAspect = mapCanvas.width / mapCanvas.height;
+    const dstAspect = targetW / targetH;
+    let sx = 0, sy = 0, sWidth = mapCanvas.width, sHeight = mapCanvas.height;
+
+    if (srcAspect > dstAspect) {
+        sWidth = mapCanvas.height * dstAspect;
+        sx = (mapCanvas.width - sWidth) / 2;
+    } else {
+        sHeight = mapCanvas.width / dstAspect;
+        sy = (mapCanvas.height - sHeight) / 2;
+    }
+
+    cardList.forEach((item, idx) => {
+        if (targetMemberIndex !== null && idx !== targetMemberIndex) return;
+
+        const cvs = item.canvas;
+        if (cvs.width !== targetW || cvs.height !== targetH) {
+            cvs.width = targetW;
+            cvs.height = targetH;
+        }
+
+        try {
+            item.ctx.drawImage(mapCanvas, sx, sy, sWidth, sHeight, 0, 0, targetW, targetH);
+        } catch (err) {}
+    });
+}
+
+// =========================================================================
+// 🌟 ENSEMBLE VIEWER INTERNAL MAPS & STATE (END)
+// =========================================================================
+
 function getGlobeScreenCircle(matrix, w, h) {
     if (!matrix) return null;
 
@@ -104,8 +749,8 @@ function updateAtmosphereHalo(matrix) {
     if (stateManager.activeView !== '3d' || !haloCanvas || !haloCtx || !matrix) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth * dpr;
-    const h = window.innerHeight * dpr;
+    const w = Math.round((haloCanvas.clientWidth || window.innerWidth) * dpr);
+    const h = Math.round((haloCanvas.clientHeight || window.innerHeight) * dpr);
 
     if (haloCanvas.width !== w || haloCanvas.height !== h) {
         haloCanvas.width = w;
@@ -150,7 +795,6 @@ function initAtmosphereHaloCanvas() {
     haloCanvas.style.width = '100%';
     haloCanvas.style.height = '100%';
     haloCanvas.style.pointerEvents = 'none';
-    
     haloCanvas.style.zIndex = '0';
     haloCanvas.style.display = 'none';
 
@@ -162,6 +806,16 @@ function initAtmosphereHaloCanvas() {
 }
 
 function updateModeNavigation(activeMode) {
+    const modeLabels = {
+        modelViewer: 'Models',
+        radar: 'Radar',
+        satellite: 'Satellite',
+        tropics: 'Tropics'
+    };
+    const mobileModeSpan = document.querySelector('#btn-mobile-mode-toggle span');
+    if (mobileModeSpan) {
+        mobileModeSpan.textContent = modeLabels[activeMode] || 'Models';
+    }
     document.querySelectorAll('.mode-nav-btn').forEach((button) => {
         button.classList.toggle('active', button.dataset.mode === activeMode);
     });
@@ -177,6 +831,12 @@ function unloadActiveViewer() {
 
     if (map.getLayer('weather-gpu-shader')) {
         map.removeLayer('weather-gpu-shader');
+    }
+    if (weatherMap && weatherMapReady && weatherMap.getLayer('weather-gpu-shader')) {
+        weatherMap.removeLayer('weather-gpu-shader');
+    }
+    if (!isEnsembleRangeModel()) {
+        destroyEnsembleMaps();
     }
     if (map.getLayer('radar-gpu-shader')) {
         map.removeLayer('radar-gpu-shader');
@@ -204,10 +864,245 @@ function hideComingSoonScreen() {
     if (mapContainer) mapContainer.style.display = 'block';
 }
 
+let currentStyleBaseColors = { land: '#ededed', water: '#f5fdff', borders: {}, borderMinZooms: {} };
+let currentStyleLineDefaults = {};
+
+function cloneStyleValue(val) {
+    if (val === undefined || val === null || typeof val !== 'object') return val;
+    return JSON.parse(JSON.stringify(val));
+}
+
+function cssColorToHex(colorStr, fallback = '#000000') {
+    if (!colorStr || typeof colorStr !== 'string') return fallback;
+    const trimmed = colorStr.trim();
+    if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
+    if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+        return '#' + trimmed.slice(1).split('').map(c => c + c).join('').toLowerCase();
+    }
+    const match = trimmed.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (match) {
+        const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+        return `#${toHex(match[1])}${toHex(match[2])}${toHex(match[3])}`;
+    }
+    return fallback;
+}
+
+function isTransparentCssColor(val) {
+    return typeof val === 'string' && /rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0(?:\.0+)?\s*\)/i.test(val.trim());
+}
+
+function extractColorFromStyleValue(val, fallback = null) {
+    if (typeof val === 'string') {
+        if (isTransparentCssColor(val)) return fallback;
+        return cssColorToHex(val, fallback || '#000000');
+    }
+    if (val && typeof val === 'object') {
+        if (Array.isArray(val.stops) && val.stops.length > 0) {
+            const lastStop = val.stops[val.stops.length - 1];
+            if (lastStop && typeof lastStop[1] === 'string' && !isTransparentCssColor(lastStop[1])) {
+                return cssColorToHex(lastStop[1], fallback || '#000000');
+            }
+        }
+        if (Array.isArray(val)) {
+            for (let i = val.length - 1; i >= 0; i--) {
+                if (typeof val[i] === 'string' && /^(#|rgb)/i.test(val[i].trim()) && !isTransparentCssColor(val[i])) {
+                    return cssColorToHex(val[i], fallback || '#000000');
+                }
+            }
+        }
+    }
+    return fallback;
+}
+
+function scaleLineWidth(widthDef, multiplier) {
+    if (Math.abs(multiplier - 1) < 0.001) {
+        return widthDef === undefined ? 1 : cloneStyleValue(widthDef);
+    }
+    if (widthDef === undefined || widthDef === null) {
+        return 1 * multiplier;
+    }
+    if (typeof widthDef === 'number') {
+        return widthDef * multiplier;
+    }
+    if (Array.isArray(widthDef) && widthDef[0] === 'interpolate') {
+        return widthDef.map((item, idx) => (idx >= 4 && idx % 2 === 0 && typeof item === 'number')
+            ? item * multiplier
+            : cloneStyleValue(item));
+    }
+    if (widthDef && typeof widthDef === 'object' && Array.isArray(widthDef.stops)) {
+        return {
+            ...widthDef,
+            stops: widthDef.stops.map(([z, w]) => [z, typeof w === 'number' ? w * multiplier : w])
+        };
+    }
+    return widthDef;
+}
+
+function getBorderCategoryForLayer(layer) {
+    if (!layer || layer.type !== 'line' || !layer.id) return null;
+    const id = layer.id;
+
+    if (/rail|transit/i.test(id)) return null;
+    if (/county/i.test(id)) return 'county';
+    if (/boundary_state|boundary_3/i.test(id)) return 'state';
+    if (/country|boundary_2/i.test(id)) return 'national';
+    if (/coastline|water_outline/i.test(id)) return 'oceanLand';
+    if (/^(road|highway|tunnel|bridge)_/i.test(id)) return 'roads';
+
+    return null;
+}
+
+function readMapBaseColors(keepLineGeometry = false) {
+    if (!map || !map.getStyle()) return currentStyleBaseColors;
+
+    const style = map.getStyle();
+    let land = currentStyleBaseColors.land;
+    let water = currentStyleBaseColors.water;
+
+    if (map.getLayer('background')) {
+        const bg = map.getPaintProperty('background', 'background-color');
+        if (typeof bg === 'string') land = cssColorToHex(bg, land);
+    }
+    for (const id of ['water', 'WaterColor', 'ocean_far']) {
+        if (map.getLayer(id)) {
+            const wc = map.getPaintProperty(id, 'fill-color');
+            if (typeof wc === 'string') {
+                water = cssColorToHex(wc, water);
+                break;
+            }
+        }
+    }
+
+    if (!keepLineGeometry) {
+        currentStyleLineDefaults = {};
+    }
+
+    const borderColors = {};
+    const borderMinZooms = {};
+
+    for (const layer of (style.layers || [])) {
+        const category = getBorderCategoryForLayer(layer);
+        if (!category) continue;
+
+        const paintColor = map.getPaintProperty(layer.id, 'line-color');
+        const currentColorDef = paintColor !== undefined ? paintColor : layer.paint?.['line-color'];
+
+        if (!keepLineGeometry || !currentStyleLineDefaults[layer.id]) {
+            const paintWidth = map.getPaintProperty(layer.id, 'line-width');
+            const currentWidthDef = paintWidth !== undefined ? paintWidth : layer.paint?.['line-width'];
+            const layoutVis = map.getLayoutProperty(layer.id, 'visibility') || layer.layout?.visibility || 'visible';
+            const minzoom = Number.isFinite(layer.minzoom) ? layer.minzoom : 0;
+            const maxzoom = Number.isFinite(layer.maxzoom) ? layer.maxzoom : 24;
+
+            currentStyleLineDefaults[layer.id] = {
+                category,
+                color: cloneStyleValue(currentColorDef),
+                isTransparentDefault: isTransparentCssColor(currentColorDef),
+                width: currentWidthDef === undefined ? 1 : cloneStyleValue(currentWidthDef),
+                visibility: layoutVis,
+                minzoom,
+                maxzoom
+            };
+        } else {
+            currentStyleLineDefaults[layer.id].color = cloneStyleValue(currentColorDef);
+            currentStyleLineDefaults[layer.id].isTransparentDefault = isTransparentCssColor(currentColorDef);
+        }
+
+        const defaults = currentStyleLineDefaults[layer.id];
+        if (!borderColors[category]) {
+            const hex = extractColorFromStyleValue(defaults.color, null);
+            if (hex) borderColors[category] = hex;
+        }
+
+        if (!defaults.isTransparentDefault) {
+            if (category === 'roads') {
+                if (!/pier/i.test(layer.id) && defaults.minzoom > 0) {
+                    borderMinZooms[category] = borderMinZooms[category] === undefined
+                        ? defaults.minzoom
+                        : Math.min(borderMinZooms[category], defaults.minzoom);
+                }
+            } else {
+                borderMinZooms[category] = borderMinZooms[category] === undefined
+                    ? defaults.minzoom
+                    : Math.min(borderMinZooms[category], defaults.minzoom);
+            }
+        }
+    }
+
+    borderColors.all = borderColors.national || borderColors.state || borderColors.oceanLand || '#000000';
+    return { land, water, borders: borderColors, borderMinZooms };
+}
+
+export function applyBasemapOverrides() {
+    if (!map || !map.getStyle()) return;
+
+    const overrides = stateManager.basemapOverrides || {};
+
+    if (stateManager.activeBasemapPreset !== 'satellite') {
+        const targetLand = overrides.landColor || currentStyleBaseColors.land;
+        const targetWater = overrides.waterColor || currentStyleBaseColors.water;
+
+        if (map.getLayer('background')) {
+            map.setPaintProperty('background', 'background-color', targetLand);
+        }
+        ['water', 'WaterColor', 'ocean_far'].forEach((id) => {
+            if (map.getLayer(id)) {
+                map.setPaintProperty(id, 'fill-color', targetWater);
+            }
+        });
+    }
+
+    const borders = overrides.borders;
+    if (borders) {
+        const allOverride = borders.all || { visible: true, thickness: 1, color: null };
+        const allThickness = Number.isFinite(allOverride.thickness) ? allOverride.thickness : 1;
+        const baseMinZooms = currentStyleBaseColors.borderMinZooms || {};
+
+        for (const [layerId, defaults] of Object.entries(currentStyleLineDefaults)) {
+            if (!map.getLayer(layerId)) continue;
+
+            const catOverride = borders[defaults.category] || { visible: true, thickness: 1, color: null, minZoom: null };
+            const shouldShow = catOverride.visible !== false;
+            map.setLayoutProperty(layerId, 'visibility', shouldShow ? defaults.visibility : 'none');
+
+            const catThickness = Number.isFinite(catOverride.thickness) ? catOverride.thickness : 1;
+            map.setPaintProperty(layerId, 'line-width', scaleLineWidth(defaults.width, allThickness * catThickness));
+
+            if (catOverride.minZoom !== null && catOverride.minZoom !== undefined && Number.isFinite(catOverride.minZoom)) {
+                let targetMin;
+                if (defaults.category === 'roads') {
+                    const baseMin = Number.isFinite(baseMinZooms.roads) ? baseMinZooms.roads : 0;
+                    const delta = catOverride.minZoom - baseMin;
+                    const shifted = (defaults.minzoom === 0 && delta > 0) ? catOverride.minZoom : (defaults.minzoom + delta);
+                    targetMin = Math.max(0, Math.min(defaults.maxzoom, shifted));
+                } else {
+                    targetMin = Math.max(0, Math.min(defaults.maxzoom, catOverride.minZoom));
+                }
+                map.setLayerZoomRange(layerId, targetMin, defaults.maxzoom);
+            } else {
+                map.setLayerZoomRange(layerId, defaults.minzoom, defaults.maxzoom);
+            }
+
+            if (!defaults.isTransparentDefault) {
+                const targetColor = catOverride.color || allOverride.color || cloneStyleValue(defaults.color);
+                if (targetColor !== undefined) {
+                    map.setPaintProperty(layerId, 'line-color', targetColor);
+                }
+            }
+        }
+    }
+    try {
+            refreshCityOverlayStyles();
+            updateCityPositions();
+        } catch (e) {}
+    syncBasemapColorInputs(currentStyleBaseColors);
+}
+
 /**
  * 🌟 DYNAMIC BASEMAP STYLE SWITCHER
  */
-export function updateBasemapStyle(styleUrl) {
+export function updateBasemapStyle(styleUrl, force = false) {
+    if (!force && stateManager.activeBasemapPreset && stateManager.activeBasemapPreset !== 'default') return;
     if (!map || !styleUrl || stateManager.currentMapStyle === styleUrl) return;
 
     console.log(`[Map] Switching basemap style to: ${styleUrl}`);
@@ -224,13 +1119,15 @@ export function updateBasemapStyle(styleUrl) {
         }
 
         if (stateManager.activeMode === 'radar') {
-            applyRadarTheme(stateManager.currentTheme);
+            if (!stateManager.activeBasemapPreset || stateManager.activeBasemapPreset === 'default') {
+                applyRadarTheme(stateManager.currentTheme);
+            }
             setBasemapLabelsVisibility(map, true);
             initRadarMode(map);
         } else {
             setBasemapLabelsVisibility(map, false);
             try { initLayer(); } catch (e) {}
-            try { initVectorContours(map); } catch (e) {}
+            try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
             try { initCityOverlay(map); } catch (e) {}
 
             if (stateManager.currentStepIndex !== undefined) {
@@ -314,6 +1211,9 @@ function applyRadarTheme(theme) {
             map.setPaintProperty(id, 'text-halo-color', haloColor);
         }
     });
+
+    currentStyleBaseColors = readMapBaseColors(true);
+    applyBasemapOverrides();
 }
 
 /**
@@ -321,11 +1221,14 @@ function applyRadarTheme(theme) {
  */
 export function applyView(targetView) {
     stateManager.activeView = targetView;
+    stateManager.globeFoldRange = null;
+    stateManager.globeFoldTransition = null;
 
     document.body.classList.toggle('globe-view', targetView === '3d');
     if (!haloCanvas) initAtmosphereHaloCanvas();
     if (haloCanvas) {
         haloCanvas.style.display = targetView === '3d' ? 'block' : 'none';
+        haloCanvas.style.opacity = '1';
         if (targetView !== '3d' && haloCtx) {
             haloCtx.clearRect(0, 0, haloCanvas.width, haloCanvas.height);
         }
@@ -346,13 +1249,14 @@ export function applyView(targetView) {
                 map.setProjection({ type: targetView === '3d' ? 'globe' : 'mercator' });
             }
             map.resize();
+            if (basemapMap) basemapMap.resize();
         }
 
         if (stateManager.activeFrameState && customShaderLayer) {
             customShaderLayer.updateFrame(stateManager.activeFrameState);
             try { updateCityCallouts(map, stateManager.activeFrameState, stateManager.manifest); } catch (e) {}
             if (stateManager.globalSteps && stateManager.globalSteps[stateManager.currentStepIndex]) {
-                try { initVectorContours(map); } catch (e) {}
+                try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
                 updateVectorContours(stateManager.globalSteps[stateManager.currentStepIndex].step);
             }
         }
@@ -371,6 +1275,7 @@ export function applyView(targetView) {
         }
 
         showPolarMap();
+        setPolarContourFeatures(getActiveContourFeatures());
 
         if (stateManager.activeFrameState) {
             updatePolarFrame(stateManager.activeFrameState);
@@ -403,8 +1308,13 @@ export function handleKeyboardZoom(direction, x, y) {
  * 🌟 DYNAMIC THEME APPLIER
  */
 export async function applyTheme(theme) {
+    document.body.classList.toggle('light-mode', theme === 'light');
+    updateSliderTrackAndBounds();
+    syncBasemapEditorTheme(theme);
+
     if (stateManager.activeMode === 'radar') {
         applyRadarTheme(theme);
+        updateLegendOverlay();
         return;
     }
 
@@ -435,9 +1345,9 @@ export async function applyTheme(theme) {
         console.warn("Could not resolve theme basemap URL:", err);
     }
 
-    const paramId = stateManager.paramConfig?.palette || stateManager.paramConfig?.id || stateManager.activeParam;
+    const paramId = stateManager.paramConfig?.id || stateManager.activeParam;
     const paletteFunc = (theme === 'dark') ? getDarkPalette : getLightPalette;
-    const newPalette = paletteFunc(paramId);
+    const newPalette = paletteFunc(paramId, stateManager.manifest);
 
     if (customShaderLayer && typeof customShaderLayer.updatePalette === 'function') {
         customShaderLayer.updatePalette(newPalette);
@@ -445,10 +1355,15 @@ export async function applyTheme(theme) {
     if (polarMapLoaded) {
         try { updatePolarPalette(newPalette); } catch (e) {}
     }
+    updateLegendOverlay();
 }
+
 export function initLayer(shaderType = null) {
     if (map.getLayer('weather-gpu-shader')) {
         map.removeLayer('weather-gpu-shader');
+    }
+    if (weatherMap && weatherMapReady && weatherMap.getLayer('weather-gpu-shader')) {
+        weatherMap.removeLayer('weather-gpu-shader');
     }
     if (customShaderLayer) {
         customShaderLayer.clearTextures();
@@ -457,7 +1372,16 @@ export function initLayer(shaderType = null) {
 
     const chosenShader = shaderType || stateManager.activeShader || 'scalar';
 
-    if (stateManager.activeModel === 'hrrr' || stateManager.activeModel === 'rrfs') {
+    if (isEnsembleRangeModel()) {
+        initAtmosphereHaloCanvas();
+        customShaderLayer = createEnsembleShaderLayer(weatherMap);
+        customShaderLayer.gridOnly = true; // never draw a full-screen copy on the hidden map
+    } else {
+        destroyEnsembleMaps();
+    }
+    if (isEnsembleRangeModel()) {
+        // Handled above
+    } else if (stateManager.activeModel === 'hrrr' || stateManager.activeModel === 'rrfs') {
         customShaderLayer = createHrrrShaderLayer(map);
     } else if (chosenShader === 'precipType') {
         customShaderLayer = createPrecipTypeShaderLayer(map);
@@ -470,7 +1394,7 @@ export function initLayer(shaderType = null) {
     
     const paletteFunc = (stateManager.currentTheme === 'dark') ? getDarkPalette : getLightPalette;
     if (customShaderLayer && typeof customShaderLayer.updatePalette === 'function') {
-        customShaderLayer.updatePalette(paletteFunc(stateManager.activeParam));
+        customShaderLayer.updatePalette(paletteFunc(stateManager.activeParam, stateManager.manifest));
     }
 
     for (const chunkIdx in stateManager.loadedChunkBitmaps) {
@@ -482,10 +1406,18 @@ export function initLayer(shaderType = null) {
 
     let firstContentLayerId = null;
     const layers = map.getStyle().layers || [];
-    for (const layer of layers) {
-        if (layer.id !== 'background') {
-            firstContentLayerId = layer.id;
-            break;
+    const satIndex = layers.findIndex(layer => layer.id === 'satellite');
+    if (satIndex !== -1) {
+        firstContentLayerId = layers[satIndex + 1]?.id || null;
+    } else if (stateManager.activeBasemapPreset === 'street') {
+        const runwayIdx = layers.findIndex(layer => layer.id === 'aeroway_runway');
+        firstContentLayerId = runwayIdx !== -1 ? layers[runwayIdx].id : null;
+    } else {
+        for (const layer of layers) {
+            if (layer.id !== 'background') {
+                firstContentLayerId = layer.id;
+                break;
+            }
         }
     }
 
@@ -498,16 +1430,31 @@ export function initLayer(shaderType = null) {
             const matrix = isV5 
                 ? (matrixOrArgs.modelViewProjectionMatrix || projData?.mainMatrix) 
                 : matrixOrArgs;
+            lastGlobeMatrix = matrix;
             updateAtmosphereHalo(matrix);
         }
     };
 
-    if (!map.getLayer('weather-gpu-shader')) {
+    if (isEnsembleRangeModel()) {
+        // Weather lives on its own hidden map; the live map stays a clean basemap
+        addEnsembleLayerToWeatherMap(customShaderLayer);
+    } else if (!map.getLayer('weather-gpu-shader')) {
         map.addLayer(customShaderLayer, firstContentLayerId);
     }
+
+    applyBasemapOverrides();
+    // 🌟 Sync Basemap Editor label checkboxes & color pickers for the new parameter
+    syncBasemapColorInputs(currentStyleBaseColors);
+    applyHighlightLayers(map);
+    updateLegendOverlay();
 }
 
-async function renderFrame(globalIdx) {
+export function getShaderLayer() {
+    return customShaderLayer;
+}
+
+export async function renderFrame(globalIdx) {
+    syncEnsembleGrid();
     if (!stateManager.manifest || !stateManager.globalSteps || stateManager.globalSteps.length === 0) return;
     
     const renderId = ++activeRenderId;
@@ -520,7 +1467,6 @@ async function renderFrame(globalIdx) {
     if (!stateManager.loadedChunkBitmaps[chunkIdx]) {
         try {
             const bitmap = await loadChunkBitmap(chunkIdx, stateManager.loadGeneration);
-            // Drop stale response if the user already moved past this frame
             if (renderId !== activeRenderId) return;
 
             if (customShaderLayer) {
@@ -553,24 +1499,35 @@ async function renderFrame(globalIdx) {
     
     const activeView = stateManager.activeView || '2d';
 
-    if (activeView === '2d' || activeView === '3d') {
-        // 🌟 Dispatch contour lines FIRST so geometry queues before the raster repaints
-        try { initVectorContours(map); } catch (e) {}
+    if (activeView === '2d' || activeView === '3d' || activeView === 'polar') {
+        // 🌟 Load and update vector contours for ALL models (including AIFS-ENS)
+        try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
         await updateVectorContours(frameInfo.step);
 
         if (renderId !== activeRenderId) return;
 
-        // 🌟 Now swap the shader texture so both render in exact lockstep
+        if (activeView === 'polar') {
+            setPolarContourFeatures(getActiveContourFeatures());
+        // Skip heavy city text overlay in ensemble mode for speed
+        } else if (!isEnsembleRangeModel()) {
+            try {
+                updateCityCallouts(map, stateManager.activeFrameState, stateManager.manifest);
+            } catch (e) {}
+        }
+
         if (customShaderLayer) {
             customShaderLayer.updateFrame(stateManager.activeFrameState);
         }
-
-        try {
-            updateCityCallouts(map, stateManager.activeFrameState, stateManager.manifest);
-        } catch (e) {}
-    } else if (activeView === 'polar' && polarMapLoaded) {
-        updatePolarFrame(stateManager.activeFrameState);
+        if (activeView === 'polar' && polarMapLoaded) {
+            updatePolarFrame(stateManager.activeFrameState);
+        }
     }
+
+    // 🌟 ANIMATE ALL 10 MEMBERS SIMULTANEOUSLY DURING SCRUBBING
+    if (isDrawingEnsemble) {
+        renderAllEnsembleMembers();
+    }
+    updateLegendOverlay();
 }
 
 export async function preloadRemainingChunks(currentGen) {
@@ -593,7 +1550,7 @@ export async function preloadRemainingChunks(currentGen) {
                 }
                 updateSliderTrackAndBounds();
             } catch (err) {
-                if (err.name === 'AbortError') break; // 🌟 Stop immediately if aborted
+                if (err.name === 'AbortError') break;
                 if (err.message !== "Load cancelled") {
                     console.warn(`Preload chunk ${i} skipped:`, err);
                 }
@@ -606,16 +1563,13 @@ export async function preloadRemainingChunks(currentGen) {
 async function loadInitialModelData() {
     const thisGen = stateManager.loadGeneration;
     try {
-        // 🌟 FIX: Pull preferences outside the else block to prevent ReferenceError
         const preferences = getViewerPreferences();
 
-        // 🌟 Force default to ECMWF / 2t on the very first site load
         if (isFirstLoad) {
             stateManager.activeModel = 'ecmwf';
             stateManager.activeParam = '2t';
             isFirstLoad = false;
 
-            // 🌟 FIX: Force the shader and paramConfig to match 2t immediately
             try {
                 const resp = await fetch('./config/models.json');
                 if (resp.ok) {
@@ -625,7 +1579,6 @@ async function loadInitialModelData() {
                 }
             } catch(e) {}
 
-            // 🌟 FIX: Update the UI button text to match the forced parameter
             const paramBtn = document.getElementById('btn-param-menu');
             if (paramBtn) {
                 const pSpan = paramBtn.querySelector('span');
@@ -643,7 +1596,7 @@ async function loadInitialModelData() {
 
         await fetchManifest(null, stateManager.activeModel, stateManager.activeParam);
         initLayer();
-        try { initVectorContours(map); } catch (e) {}
+        try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
         syncModelRunDropdown();
 
         if (stateManager.manifest && stateManager.manifest.chunks) {
@@ -660,7 +1613,6 @@ async function loadInitialModelData() {
             await renderFrame(Math.max(0, savedStep));
             hideToast();
 
-            // 🌟 FIX: Await the chunks before starting the contour downloads to prevent bandwidth traffic jams
             preloadRemainingChunks(thisGen).then(() => {
                 if (thisGen === stateManager.loadGeneration) {
                     preloadAllContours(thisGen);
@@ -677,6 +1629,8 @@ async function loadInitialModelData() {
 export async function switchAppMode(targetMode) {
     stateManager.activeMode = targetMode;
     console.log(`[App] Switching app mode to: ${targetMode}`);
+
+    syncEnsembleGrid();
 
     updateModeNavigation(targetMode);
     unloadActiveViewer();
@@ -700,7 +1654,7 @@ export async function switchAppMode(targetMode) {
 
     const desktopCats = document.getElementById('desktop-param-categories');
     if (desktopCats) {
-        desktopCats.style.display = (targetMode === 'modelViewer' && window.innerWidth >= 1024) ? 'flex' : 'none';
+        desktopCats.style.display = (targetMode === 'modelViewer') ? 'flex' : 'none';
     }
 
     if (targetMode === 'satellite' || targetMode === 'tropics') {
@@ -709,13 +1663,13 @@ export async function switchAppMode(targetMode) {
         if (modelBtn) modelBtn.style.display = 'none';
         if (paramBtn) paramBtn.style.display = 'none';
         showComingSoonScreen(targetMode);
+        updateLegendOverlay();
         return;
     }
 
     if (modelBtn) modelBtn.style.display = '';
-    // On desktop modelViewer the category pills in the nav replace the param button
     if (paramBtn) {
-        paramBtn.style.display = (targetMode === 'modelViewer' && window.innerWidth >= 1024) ? 'none' : '';
+        paramBtn.style.display = (targetMode === 'modelViewer') ? 'none' : '';
     }
     hideComingSoonScreen();
 
@@ -737,6 +1691,7 @@ export async function switchAppMode(targetMode) {
                 setBasemapLabelsVisibility(map, true);
                 await initRadarMode(map);
                 hideToast();
+                updateLegendOverlay();
             };
 
             map.once('style.load', onReady);
@@ -747,6 +1702,7 @@ export async function switchAppMode(targetMode) {
             setBasemapLabelsVisibility(map, true);
             await initRadarMode(map);
             hideToast();
+            updateLegendOverlay();
         }
 
     } else if (targetMode === 'modelViewer') {
@@ -758,6 +1714,7 @@ export async function switchAppMode(targetMode) {
                 if (stateManager.activeModel === 'hrrr') mSpan.textContent = 'HRRR';
                 else if (stateManager.activeModel === 'rrfs') mSpan.textContent = 'RRFS';
                 else if (stateManager.activeModel === 'aifs') mSpan.textContent = 'EC-AIFS';
+                else if (isEnsembleRangeModel()) mSpan.textContent = 'AIFS-ENS';
                 else mSpan.textContent = 'ECMWF-IFS';
             }
         }
@@ -772,9 +1729,13 @@ export async function switchAppMode(targetMode) {
             });
         }
 
-        const targetStyle = stateManager.currentTheme === 'dark'
-            ? (stateManager.paramConfig?.map_style_dark || './config/style_dark.json')
-            : (stateManager.paramConfig?.map_style_light || './config/style_default.json');
+        const targetStyle = stateManager.activeBasemapPreset === 'satellite'
+            ? './config/map_style_satellite.json'
+            : stateManager.activeBasemapPreset === 'street'
+                ? './config/map_style_street.json'
+                : (stateManager.currentTheme === 'dark'
+                    ? (stateManager.paramConfig?.map_style_dark || './config/style_dark.json')
+                    : (stateManager.paramConfig?.map_style_light || './config/style_default.json'));
 
         if (stateManager.currentMapStyle !== targetStyle) {
             stateManager.currentMapStyle = targetStyle;
@@ -789,13 +1750,13 @@ export async function switchAppMode(targetMode) {
                 }
 
                 try { initCityOverlay(map); } catch (e) {}
-                try { initVectorContours(map); } catch (e) {}
+                try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
                 await loadInitialModelData();
                 hideToast();
             };
 
             map.once('style.load', onReady);
-            setTimeout(onReady, 2000); // Fail-safe
+            setTimeout(onReady, 2000);
             map.setStyle(targetStyle);
         } else {
             if (typeof map.setProjection === 'function') {
@@ -803,8 +1764,10 @@ export async function switchAppMode(targetMode) {
             }
 
             try { initCityOverlay(map); } catch (e) {}
-            try { initVectorContours(map); } catch (e) {}
+            try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (e) {}
             await loadInitialModelData();
+            currentStyleBaseColors = readMapBaseColors(true);
+            applyBasemapOverrides();
             hideToast();
         }
     }
@@ -814,8 +1777,35 @@ initHubTransition((selectedMode) => {
     switchAppMode(selectedMode);
 });
 
+const mobileModeBtn = document.getElementById('btn-mobile-mode-toggle');
+const modeNavEl = document.querySelector('.mode-nav');
+
+if (mobileModeBtn && modeNavEl) {
+    mobileModeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = modeNavEl.classList.toggle('mobile-open');
+        mobileModeBtn.classList.toggle('open', isOpen);
+        mobileModeBtn.setAttribute('aria-expanded', String(isOpen));
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!modeNavEl.contains(e.target) && !mobileModeBtn.contains(e.target)) {
+            modeNavEl.classList.remove('mobile-open');
+            mobileModeBtn.classList.remove('open');
+            mobileModeBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+
 document.querySelectorAll('.mode-nav-btn').forEach((button) => {
-    button.addEventListener('click', () => switchAppMode(button.dataset.mode));
+    button.addEventListener('click', () => {
+        if (modeNavEl && mobileModeBtn) {
+            modeNavEl.classList.remove('mobile-open');
+            mobileModeBtn.classList.remove('open');
+            mobileModeBtn.setAttribute('aria-expanded', 'false');
+        }
+        switchAppMode(button.dataset.mode);
+    });
 });
 
 initViewerUI(
@@ -828,8 +1818,11 @@ initViewerUI(
     (direction, x, y) => { handleKeyboardZoom(direction, x, y); },
     map,
     () => {
-        updateCityCallouts(map, stateManager.activeFrameState, stateManager.manifest);
+        if (!isEnsembleRangeModel()) {
+            updateCityCallouts(map, stateManager.activeFrameState, stateManager.manifest);
+        }
         updateRadarUnitLabels();
+        updateLegendOverlay();
         const currentStep = stateManager.globalSteps[stateManager.currentStepIndex]?.step;
         if (currentStep !== undefined) updateVectorContours(currentStep);
         const location = popup.getLngLat();
@@ -842,6 +1835,29 @@ initViewerUI(
     }
 );
 
+setBasemapPresetCallback(async (presetId) => {
+    if (presetId === 'satellite') {
+        updateBasemapStyle('./config/map_style_satellite.json', true);
+    } else if (presetId === 'street') {
+        updateBasemapStyle('./config/map_style_street.json', true);
+    } else if (presetId === 'default') {
+        if (stateManager.activeMode === 'radar') {
+            if (stateManager.currentMapStyle !== './config/style_radar.json') {
+                updateBasemapStyle('./config/style_radar.json', true);
+            } else {
+                applyRadarTheme(stateManager.currentTheme);
+            }
+        } else {
+            await applyTheme(stateManager.currentTheme || 'dark');
+            applyBasemapOverrides();
+        }
+    }
+});
+
+setBasemapEditorChangeCallback(() => {
+    applyBasemapOverrides();
+});
+
 map.on('error', (e) => {
     console.warn("MapLibre Basemap load warning:", e);
 });
@@ -849,11 +1865,77 @@ map.on('error', (e) => {
 map.on('load', async () => {
     stateManager.currentMapStyle = './config/style_default.json';
     setBasemapLabelsVisibility(map, false);
+    currentStyleBaseColors = readMapBaseColors();
+    applyBasemapOverrides();
+    updateBasemapZoomReadout(map.getZoom());
+    initHighlightOverlay(map);
+    applyHighlightLayers(map);
+    initLegendOverlay(map);
+    initDrawOverlay(map);
+    initLegendEditor();
+    initMovieEditor(map);
+
+    // Keep Legend synced in Radar mode too (product changes & frame scrubbing)
+    document.getElementById('radar-product-select')?.addEventListener('change', () => updateLegendOverlay());
+    document.getElementById('radar-palette-select')?.addEventListener('change', () => updateLegendOverlay());
+    const validTimeEl = document.getElementById('header-valid-time');
+    const stepReadoutEl = document.getElementById('step-readout');
+    const legendDomObserver = new MutationObserver(() => {
+        if (stateManager.activeMode === 'radar') updateLegendOverlay();
+    });
+    if (validTimeEl) legendDomObserver.observe(validTimeEl, { childList: true, characterData: true, subtree: true });
+    if (stepReadoutEl) legendDomObserver.observe(stepReadoutEl, { childList: true, characterData: true, subtree: true });
+
+    initBasemapMap();
+    initWeatherMap();
     initAtmosphereHaloCanvas();
-    try { initVectorContours(map); } catch (err) {}
+    try { initVectorContours(getContourTargetMap(), () => renderAllEnsembleMembers()); } catch (err) {}
+    
+    // 🌟 Cache basemap layer IDs for single-pass viewport mode
+    basemapLayerIds = (map.getStyle().layers || [])
+        .map(l => l.id)
+        .filter(id => id !== 'weather-gpu-shader' && id !== 'contour-gpu-layer' && id !== 'contour-master-label-layer');
+});
+
+map.on('style.load', () => {
+    if (stateManager.activeMode !== 'radar') {
+        currentStyleBaseColors = readMapBaseColors();
+        applyBasemapOverrides();
+    }
+    applyHighlightLayers(map);
+    updateLegendOverlay();
+    if (basemapMap && stateManager.currentMapStyle) {
+        updateBasemapMapStyle(stateManager.currentMapStyle);
+    }
+});
+
+map.on('move', () => {
+    if (!isDrawingEnsemble) return;
+    isBasemapCaptured = false;
+    queueEnsembleRender();
+});
+
+map.on('zoom', () => {
+    updateBasemapZoomReadout(map.getZoom());
+});
+
+map.on('render', () => {
+    if (!isDrawingEnsemble || isRenderingEnsemble) return;
+
+    if (map.isMoving()) {
+        isBasemapCaptured = false;
+    }
+});
+
+map.on('moveend', () => {
+    if (isDrawingEnsemble) {
+        updateCachedDimensions();
+        queueEnsembleRender();
+    }
 });
 
 map.on('click', (e) => {
+    if (isHighlightPickingActive()) return;
     if (stateManager.activeMode === 'radar') return;
     if (!stateManager.manifest || !stateManager.activeFrameState) return;
 

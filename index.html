@@ -7,7 +7,7 @@
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Merriweather:wght@400;700&family=Montserrat:wght@500;700;800&family=Oswald:wght@500;600;700&family=Poppins:wght@500;700;800&family=Roboto:wght@400;500;700;800&display=swap" rel="stylesheet">
     
     <!-- MapLibre GL JS Engine (v5+ with Native 3D Globe Support) -->
     <script src="https://unpkg.com/maplibre-gl@^5.0.0/dist/maplibre-gl.js"></script>
@@ -16,6 +16,10 @@
     <!-- Three.js & OrbitControls for Volumetric Engine & Polar View -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Turf.js for clean Highlight region merging & inverse spotlight mask -->
+    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
+    <!-- MP4 Muxer for hardware-accelerated deterministic WebCodecs MP4 video export -->
+    <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.4/build/mp4-muxer.min.js"></script>
 
     <link href="./css/main.css" rel="stylesheet" />
     <link href="./css/ui.css" rel="stylesheet" />
@@ -48,13 +52,14 @@
         </div>
     </div>
 
-    <!-- Top Nav -->
+    <!-- Top Nav (Row 1) -->
     <nav id="top-nav">
         <div class="nav-left">
             <button id="btn-home" class="logo" type="button" title="Return to home screen" aria-label="Return to home screen" onclick="window.location.reload()">BaroClinic</button>
-            <div id="top-time-container">
-                <div id="app-clock" class="clock-display">--:--</div>
-            </div>
+            <button id="btn-mobile-mode-toggle" class="mobile-mode-toggle" type="button" aria-label="Switch viewer mode" aria-expanded="false">
+                <span>Models</span>
+                <svg class="chevron-icon" width="9" height="5" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
             <div class="mode-nav" role="navigation" aria-label="Weather viewer modes">
                 <button class="mode-nav-btn active" type="button" data-mode="modelViewer">Models</button>
                 <button class="mode-nav-btn" type="button" data-mode="radar">Radar</button>
@@ -63,20 +68,19 @@
             </div>
         </div>
         <div class="nav-right">
-            <!-- 🌟 Desktop Parameter Categories (Directly in Top Nav on Desktop) -->
-            <div id="desktop-param-categories" class="desktop-category-container">
-                <button class="param-cat-pill" data-category="Surface and Precipitation">Surface and Precipitation</button>
-                <button class="param-cat-pill" data-category="Upper/Lower Air Dynamics">Upper/Lower Air Dynamics</button>
-                <button class="param-cat-pill active" data-category="Thermodynamics">Thermodynamics</button>
-                <button class="param-cat-pill" data-category="Severe Weather">Severe Weather</button>
-                <button class="param-cat-pill" data-category="Winter Weather">Winter Weather</button>
+            <div id="top-time-container">
+                <span class="nav-micro-label">VALID</span>
+                <div id="app-clock" class="clock-display">--:--</div>
             </div>
-            <!-- 🌟 Model Button (Defaults to ECMWF) -->
-            <button id="btn-model-menu" class="nav-dropdown-btn">
-                <span>ECMWF</span>
-                <svg class="chevron-icon" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-            <!-- 🌟 Parameter Button (Defaults to 2m Temperature) -->
+            <div class="nav-model-wrap">
+                <span class="nav-micro-label">MODEL</span>
+                <!-- 🌟 Model Button (Defaults to ECMWF) -->
+                <button id="btn-model-menu" class="nav-dropdown-btn">
+                    <span>ECMWF</span>
+                    <svg class="chevron-icon" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+            </div>
+            <!-- 🌟 Parameter Button (Mobile / Compact) -->
             <button id="btn-param-menu" class="nav-dropdown-btn">
                 <span>2m Temperature</span>
                 <svg class="chevron-icon" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -84,33 +88,75 @@
         </div>
     </nav>
 
-    <!-- 🌟 Floating Dark / Light Mode Toggle Pill -->
-    <button id="btn-theme-toggle" class="theme-toggle-pill" title="Toggle Dark/Light Mode" aria-label="Toggle Theme">
-        <span class="theme-pill-track">
-            <svg class="theme-icon sun-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="5"></circle>
-                <line x1="12" y1="1" x2="12" y2="3"></line>
-                <line x1="12" y1="21" x2="12" y2="23"></line>
-                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-                <line x1="1" y1="12" x2="3" y2="12"></line>
-                <line x1="21" y1="12" x2="23" y2="12"></line>
-                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    <!-- 🌟 Row 2: Dedicated Desktop Parameter Categories Strip -->
+    <div id="desktop-param-categories" class="desktop-category-container">
+        <button class="param-cat-pill" data-category="Surface and Precipitation">Surface and Precipitation</button>
+        <button class="param-cat-pill" data-category="Upper/Lower Air Dynamics">Upper/Lower Air Dynamics</button>
+        <button class="param-cat-pill active" data-category="Thermodynamics">Thermodynamics</button>
+        <button class="param-cat-pill" data-category="Severe Weather">Severe Weather</button>
+        <button class="param-cat-pill" data-category="Winter Weather">Winter Weather</button>
+    </div>
+
+   <!-- 🌟 Left Vertical Toolbar -->
+    <div id="left-tool-rail" class="left-tool-rail">
+        <button id="btn-basemap-editor" class="basemap-toggle-btn" type="button" title="Basemap Editor" aria-label="Open Basemap Editor" aria-expanded="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                <line x1="8" y1="2" x2="8" y2="18"></line>
+                <line x1="16" y1="6" x2="16" y2="22"></line>
             </svg>
-            <svg class="theme-icon moon-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </button>
+
+        <button id="btn-theme-toggle" class="theme-toggle-pill" title="Toggle Dark/Light Mode" aria-label="Toggle Theme">
+            <span class="theme-pill-track">
+                <svg class="theme-icon sun-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="5"></circle>
+                    <line x1="12" y1="1" x2="12" y2="3"></line>
+                    <line x1="12" y1="21" x2="12" y2="23"></line>
+                    <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                    <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                    <line x1="1" y1="12" x2="3" y2="12"></line>
+                    <line x1="21" y1="12" x2="23" y2="12"></line>
+                    <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                    <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                </svg>
+                <svg class="theme-icon moon-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+                <span class="theme-thumb"></span>
+            </span>
+        </button>
+
+        <button id="btn-unit-toggle" class="unit-toggle-pill" type="button" role="switch" aria-checked="false" aria-label="Units: Imperial" title="Units: Imperial">
+            <span class="unit-toggle-track">
+                <span class="unit-thumb"></span>
+                <span class="unit-option">IMP</span>
+                <span class="unit-option">MET</span>
+            </span>
+        </button>
+
+        <button id="btn-draw-mode" class="basemap-toggle-btn draw-rail-btn" type="button" title="Draw on Map" aria-label="Open Drawing Tools" aria-expanded="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
             </svg>
-            <span class="theme-thumb"></span>
-        </span>
-    </button>
-    <button id="btn-unit-toggle" class="unit-toggle-pill" type="button" role="switch" aria-checked="false" aria-label="Units: Imperial" title="Units: Imperial">
-        <span class="unit-toggle-track">
-            <span class="unit-thumb"></span>
-            <span class="unit-option">IMP</span>
-            <span class="unit-option">MET</span>
-        </span>
-    </button>
+        </button>
+
+        <button id="btn-movie-mode" class="basemap-toggle-btn movie-rail-btn" type="button" title="Movie / Presentation Studio" aria-label="Open Movie Studio" aria-expanded="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+            </svg>
+        </button>
+    </div>
+
+    <aside id="basemap-editor-panel" class="basemap-editor-panel" aria-hidden="true">
+        <div class="basemap-editor-header">
+            <span class="basemap-editor-title">Basemap Editor</span>
+            <button id="btn-close-basemap-editor" class="ctrl-btn close-btn" type="button" title="Close Basemap Editor" aria-label="Close Basemap Editor">✕</button>
+        </div>
+        <div id="basemap-editor-body" class="basemap-editor-body"></div>
+    </aside>
 
     <!-- 🌟 Floating Radar Volumetric & Multi-Tilt Toolbar -->
     <div id="radar-tools-container" style="display: none;">
@@ -229,6 +275,23 @@
 
     <div id="map"></div>
     <div id="globe-container" style="display: none;"></div>
+
+    <!-- 🌟 Single Shared WebGL Canvas for 10-Member Split-Screen -->
+    <canvas id="ensemble-canvas" style="display: none;"></canvas>
+
+    <!-- 🌟 Ensemble 10-Map Grid (Hidden by Default) -->
+    <div id="ensemble-grid" style="display: none;">
+        <div class="map-card" data-member="Member 01"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 01" title="Expand Member 01">⛶</button></div>
+        <div class="map-card" data-member="Member 02"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 02" title="Expand Member 02">⛶</button></div>
+        <div class="map-card" data-member="Member 03"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 03" title="Expand Member 03">⛶</button></div>
+        <div class="map-card" data-member="Member 04"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 04" title="Expand Member 04">⛶</button></div>
+        <div class="map-card" data-member="Member 05"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 05" title="Expand Member 05">⛶</button></div>
+        <div class="map-card" data-member="Member 06"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 06" title="Expand Member 06">⛶</button></div>
+        <div class="map-card" data-member="Member 07"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 07" title="Expand Member 07">⛶</button></div>
+        <div class="map-card" data-member="Member 08"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 08" title="Expand Member 08">⛶</button></div>
+        <div class="map-card" data-member="Member 09"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 09" title="Expand Member 09">⛶</button></div>
+        <div class="map-card" data-member="Member 10"><button class="ensemble-expand-btn" type="button" aria-label="Expand Member 10" title="Expand Member 10">⛶</button></div>
+    </div>
 
     <div id="coming-soon-screen" class="coming-soon-screen" style="display: none;">
         <div class="coming-soon-content">

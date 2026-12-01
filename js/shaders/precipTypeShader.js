@@ -7,7 +7,7 @@ import { stateManager } from '../core/stateManager.js';
  * 🌟 Generates an interleaved vertex buffer [x, y, u, v]
  * Continuous x values prevent any antimeridian wrapping streak in 2D and 3D!
  */
-function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
+function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48, includeCaps = true) {
     const vertices = [];
     const dx = (maxX - minX) / cols;
     const dy = 1.0 / rows;
@@ -21,20 +21,7 @@ function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
     const vTopEdge = mercatorYToV(0.0);    // ~0.0275 (85.05°N)
     const vBottomEdge = mercatorYToV(1.0); // ~0.9725 (85.05°S)
 
-    // 1. North Polar Cap (85.05°N to exact 90°N pole)
-    for (let c = 0; c < cols; c++) {
-        const x0 = minX + c * dx;
-        const x1 = minX + (c + 1) * dx;
-        const xMid = (x0 + x1) * 0.5;
-
-        vertices.push(
-            x0, 0.0, x0, vTopEdge,
-            x1, 0.0, x1, vTopEdge,
-            xMid, -10.0, xMid, 0.0 // v = 0.0 is exact North Pole
-        );
-    }
-
-    // 2. Main Grid Body (85.05°N to 85.05°S)
+    // 1. Main Grid Body first (85.05°N to 85.05°S)
     for (let r = 0; r < rows; r++) {
         const y0 = r * dy;
         const y1 = (r + 1) * dy;
@@ -56,20 +43,41 @@ function createSubdividedGrid(minX = -1.0, maxX = 2.0, cols = 96, rows = 48) {
         }
     }
 
-    // 3. South Polar Cap (-85.05°S to exact -90°S pole)
-    for (let c = 0; c < cols; c++) {
-        const x0 = minX + c * dx;
-        const x1 = minX + (c + 1) * dx;
-        const xMid = (x0 + x1) * 0.5;
+    const bodyVertexCount = vertices.length / 4;
 
-        vertices.push(
-            x0, 1.0, x0, vBottomEdge,
-            xMid, 10.0, xMid, 1.0, // v = 1.0 is exact South Pole
-            x1, 1.0, x1, vBottomEdge
-        );
+    if (includeCaps) {
+        // 2. North Polar Cap (85.05°N to exact 90°N pole)
+        for (let c = 0; c < cols; c++) {
+            const x0 = minX + c * dx;
+            const x1 = minX + (c + 1) * dx;
+            const xMid = (x0 + x1) * 0.5;
+
+            vertices.push(
+                x0, 0.0, x0, vTopEdge,
+                x1, 0.0, x1, vTopEdge,
+                xMid, -10.0, xMid, 0.0
+            );
+        }
+
+        // 3. South Polar Cap (-85.05°S to exact -90°S pole)
+        for (let c = 0; c < cols; c++) {
+            const x0 = minX + c * dx;
+            const x1 = minX + (c + 1) * dx;
+            const xMid = (x0 + x1) * 0.5;
+
+            vertices.push(
+                x0, 1.0, x0, vBottomEdge,
+                xMid, 10.0, xMid, 1.0,
+                x1, 1.0, x1, vBottomEdge
+            );
+        }
     }
 
-    return new Float32Array(vertices);
+    return {
+        data: new Float32Array(vertices),
+        bodyVertexCount,
+        totalVertexCount: vertices.length / 4
+    };
 }
 
 const fragmentShaderBody = `
@@ -211,6 +219,8 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         id: 'weather-gpu-shader',
         type: 'custom',
         chunkTextures: {},
+        frameSources: {},
+        textureLru: [],
         activeTex: null,
         paletteTex: null,
         frzrPaletteTex: null,
@@ -228,11 +238,22 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 }
             }
             this.chunkTextures = {};
+            this.frameSources = {};
+            this.textureLru = [];
             this.activeTex = null;
-            for (const key of ['frzrPaletteTex', 'sleetPaletteTex', 'snowPaletteTex']) {
-                if (this[key]) this.gl.deleteTexture(this[key]);
-                this[key] = null;
+        },
+
+        onRemove: function(map, gl) {
+            this.clearTextures();
+            for (const key of ['paletteTex', 'frzrPaletteTex', 'sleetPaletteTex', 'snowPaletteTex']) {
+                if (this[key]) { gl.deleteTexture(this[key]); this[key] = null; }
             }
+            if (this.mercVertexBuffer) { gl.deleteBuffer(this.mercVertexBuffer); this.mercVertexBuffer = null; }
+            if (this.globeVertexBuffer) { gl.deleteBuffer(this.globeVertexBuffer); this.globeVertexBuffer = null; }
+            for (const k in this.programs) {
+                if (this.programs[k]) gl.deleteProgram(this.programs[k]);
+            }
+            this.programs = {};
         },
 
         updatePalette: function(paramIdOrHexArray) {
@@ -255,12 +276,23 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         onAdd: function (map, gl) {
             this.gl = gl;
 
-            const gridData = createSubdividedGrid(-1.0, 2.0, 96, 48);
-            this.vertexCount = gridData.length / 4;
+            // 2D flat Mercator mesh (-1..2 for seamless horizontal wrapping)
+            const mercGrid = createSubdividedGrid(-1.0, 2.0, 96, 48, false);
+            this.mercVertexCount = mercGrid.totalVertexCount;
+            this.mercVertexBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.mercVertexBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, mercGrid.data, gl.STATIC_DRAW);
 
-            this.vertexBuffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-            gl.bufferData(gl.ARRAY_BUFFER, gridData, gl.STATIC_DRAW);
+            // 3D Globe / fold mesh (strictly 0..1 — no duplicate world storms or horizon overlap)
+            const globeGrid = createSubdividedGrid(0.0, 1.0, 144, 72, true);
+            this.globeBodyCount = globeGrid.bodyVertexCount;
+            this.globeTotalCount = globeGrid.totalVertexCount;
+            this.globeVertexBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.globeVertexBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, globeGrid.data, gl.STATIC_DRAW);
+
+            this.vertexBuffer = this.mercVertexBuffer;
+            this.vertexCount = this.mercVertexCount;
 
             const paletteFunc = (stateManager.currentTheme === 'dark') ? getDarkPalette : getLightPalette;
             const initialPalette = paletteFunc(stateManager.activeParam || 'prate');
@@ -295,14 +327,14 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                     if (a_pos.y < -5.0) {
                         vec3 pos = vec3(0.0, 1.0, 0.0);
                         if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
-                            gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
                         } else {
                             gl_Position = u_projection_matrix * vec4(pos, 1.0);
                         }
                     } else if (a_pos.y > 5.0) {
                         vec3 pos = vec3(0.0, -1.0, 0.0);
                         if (dot(pos, u_projection_clipping_plane.xyz) + u_projection_clipping_plane.w < 0.0) {
-                            gl_Position = vec4(0.0, 0.0, -2.0, 0.0);
+                            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
                         } else {
                             gl_Position = u_projection_matrix * vec4(pos, 1.0);
                         }
@@ -434,50 +466,114 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         
         preloadChunkTexture: function(chunkIndex, source) {
             if (!this.gl || !source) return;
-            const gl = this.gl;
-
-            const uploadSingle = (img) => {
-                const tex = gl.createTexture();
-                gl.bindTexture(gl.TEXTURE_2D, tex);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-
-                gl.texImage2D(
-                    gl.TEXTURE_2D, 0, gl.RGBA, 
-                    gl.RGBA, gl.UNSIGNED_BYTE, img
-                );
-                
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-                return tex;
-            };
 
             if (source.frames && Array.isArray(source.frames)) {
                 if (source.width && source.height) {
                     this.texResolution = [source.width, source.height];
                 }
-                source.frames.forEach((frameBmp, fIdx) => {
+                const hasPtype = Boolean(source.hasPtype && source.ptypeFrames);
+                source.frames.forEach((frameData, fIdx) => {
                     const key = `${chunkIndex}_${fIdx}`;
-                    if (!this.chunkTextures[key] && frameBmp) {
-                        this.chunkTextures[key] = uploadSingle(frameBmp);
+                    if (!this.frameSources[key] && frameData) {
+                        this.frameSources[key] = source.isRaw
+                            ? {
+                                isRaw: true,
+                                rawBytes: frameData,
+                                ptypeBytes: hasPtype ? source.ptypeFrames[fIdx] : null,
+                                width: source.width,
+                                height: source.height
+                            }
+                            : { isRaw: false, img: frameData, width: source.width, height: source.height };
                     }
                 });
             } else {
                 const key = `${chunkIndex}_0`;
-                if (!this.chunkTextures[key]) {
-                    this.chunkTextures[key] = uploadSingle(source);
+                if (!this.frameSources[key]) {
+                    this.frameSources[key] = { isRaw: false, img: source };
                 }
-                this.chunkTextures[chunkIndex] = this.chunkTextures[key];
+                this.frameSources[chunkIndex] = this.frameSources[key];
             }
         },
 
         updateFrame: function (frameState) {
             if (!this.gl || !frameState) return;
+            const gl = this.gl;
             const cIdx = frameState.chunkIndex;
             const fIdx = frameState.frameIndex !== undefined ? frameState.frameIndex : (frameState.col || 0);
-            
-            this.activeTex = this.chunkTextures[`${cIdx}_${fIdx}`] || this.chunkTextures[cIdx];
+            const key = this.frameSources[`${cIdx}_${fIdx}`] || this.chunkTextures[`${cIdx}_${fIdx}`]
+                ? `${cIdx}_${fIdx}`
+                : String(cIdx);
+
+            if (!this.chunkTextures[key] && this.frameSources[key]) {
+                const src = this.frameSources[key];
+                const tex = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, tex);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+                if (src.isRaw && src.rawBytes) {
+                    const isWebGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+                    const numPixels = src.width * src.height;
+                    if (src.ptypeBytes) {
+                        if (isWebGL2) {
+                            const rgData = new Uint8Array(numPixels * 2);
+                            for (let i = 0; i < numPixels; i++) {
+                                rgData[i * 2] = src.rawBytes[i];
+                                rgData[i * 2 + 1] = src.ptypeBytes[i];
+                            }
+                            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, src.width, src.height, 0, gl.RG, gl.UNSIGNED_BYTE, rgData);
+                        } else {
+                            const rgbaData = new Uint8Array(numPixels * 4);
+                            for (let i = 0; i < numPixels; i++) {
+                                rgbaData[i * 4] = src.rawBytes[i];
+                                rgbaData[i * 4 + 1] = src.ptypeBytes[i];
+                                rgbaData[i * 4 + 3] = 255;
+                            }
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, src.width, src.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaData);
+                        }
+                    } else {
+                        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+                        if (isWebGL2) {
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, src.width, src.height, 0, gl.RED, gl.UNSIGNED_BYTE, src.rawBytes);
+                        } else {
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, src.width, src.height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, src.rawBytes);
+                        }
+                    }
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                } else if (src.img) {
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src.img);
+                }
+
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+                this.chunkTextures[key] = tex;
+            }
+
+            if (this.chunkTextures[key]) {
+                const lruIdx = this.textureLru.indexOf(key);
+                if (lruIdx !== -1) this.textureLru.splice(lruIdx, 1);
+                this.textureLru.push(key);
+
+                const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+                const maxTextures = isMobile ? 12 : 48;
+                while (this.textureLru.length > maxTextures) {
+                    const oldestKey = this.textureLru.shift();
+                    if (oldestKey !== key && this.chunkTextures[oldestKey]) {
+                        gl.deleteTexture(this.chunkTextures[oldestKey]);
+                        delete this.chunkTextures[oldestKey];
+                    }
+                }
+
+                const src = this.frameSources[key];
+                if (src?.width && src?.height) {
+                    this.texResolution = [src.width, src.height];
+                }
+                this.activeTex = this.chunkTextures[key];
+            }
+
             mapInstance.triggerRepaint();
         },
 
@@ -532,7 +628,10 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 if (locClip) gl.uniform4f(locClip, projData.clippingPlane[0], projData.clippingPlane[1], projData.clippingPlane[2], projData.clippingPlane[3]);
 
                 const locTrans = gl.getUniformLocation(program, 'u_projection_transition');
-                if (locTrans) gl.uniform1f(locTrans, projData.projectionTransition);
+                const foldTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                    ? stateManager.globeFoldTransition
+                    : projData.projectionTransition;
+                if (locTrans) gl.uniform1f(locTrans, foldTrans);
             } else if (matrix) {
                 const locMat = gl.getUniformLocation(program, 'u_matrix');
                 if (locMat) gl.uniformMatrix4fv(locMat, false, matrix);
@@ -541,8 +640,17 @@ export function createPrecipTypeShaderLayer(mapInstance) {
             gl.uniform1f(gl.getUniformLocation(program, 'u_opacity'), 1.0);
             gl.uniform2f(gl.getUniformLocation(program, 'u_texResolution'), this.texResolution[0], this.texResolution[1]);
 
-            // Bind interleaved vertex buffer [x, y, u, v]
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
+            const isGlobeVariant = Boolean(shaderData && shaderData.variantName === 'globe');
+            const liveTrans = (stateManager.globeFoldTransition !== null && stateManager.globeFoldTransition !== undefined)
+                ? stateManager.globeFoldTransition
+                : (projData ? projData.projectionTransition : 0.0);
+            const useGlobeMesh = isGlobeVariant || liveTrans > 0.0;
+            const activeBuf = useGlobeMesh ? this.globeVertexBuffer : this.mercVertexBuffer;
+            const drawCount = useGlobeMesh
+                ? (liveTrans >= 0.985 ? this.globeTotalCount : this.globeBodyCount)
+                : this.mercVertexCount;
+
+            gl.bindBuffer(gl.ARRAY_BUFFER, activeBuf);
             
             const aPos = gl.getAttribLocation(program, 'a_pos');
             gl.enableVertexAttribArray(aPos);
@@ -557,7 +665,7 @@ export function createPrecipTypeShaderLayer(mapInstance) {
             gl.disable(gl.DEPTH_TEST);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-            gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
+            gl.drawArrays(gl.TRIANGLES, 0, drawCount);
         }
     };
 }

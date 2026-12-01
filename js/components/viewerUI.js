@@ -4,6 +4,7 @@ import { getViewerPreferences, saveViewerPreferences } from '../core/viewerPrefe
 import { fetchManifest, loadChunkBitmap, purgeAllAppMemory } from '../core/dataLoader.js';
 import { preloadRemainingChunks, updateBasemapStyle, initLayer } from '../app.js';
 import { updatePolarPalette } from '../layers/polarMap.js';
+import { initBasemapEditor } from './basemapEditor.js';
 
 // 🛰️ Radar Imports
 import { radarState } from '../core/radarLoader.js';
@@ -464,6 +465,7 @@ export function initThemeToggle() {
     const themeBtn = document.getElementById('btn-theme-toggle');
     if (!themeBtn) return;
 
+    document.body.classList.toggle('light-mode', stateManager.currentTheme === 'light');
     if (stateManager.currentTheme === 'light') {
         themeBtn.classList.add('light-mode');
     } else {
@@ -475,6 +477,7 @@ export function initThemeToggle() {
         const newTheme = stateManager.currentTheme === 'light' ? 'dark' : 'light';
         stateManager.currentTheme = newTheme;
 
+        document.body.classList.toggle('light-mode', newTheme === 'light');
         if (newTheme === 'light') {
             themeBtn.classList.add('light-mode');
         } else {
@@ -555,9 +558,12 @@ export function updateSliderTrackAndBounds() {
     const maxLoadedIdx = getMaxLoadedStepIndex();
     const loadedPercent = (maxLoadedIdx / totalSteps) * 100;
 
+    const isLight = document.body.classList.contains('light-mode') || stateManager.currentTheme === 'light';
+    const loadedColor = isLight ? 'rgba(15, 23, 42, 0.2)' : 'rgba(255, 255, 255, 0.15)';
+
     slider.style.background = `linear-gradient(to right, 
-        rgba(255, 255, 255, 0.15) 0%, 
-        rgba(255, 255, 255, 0.15) ${loadedPercent}%, 
+        ${loadedColor} 0%, 
+        ${loadedColor} ${loadedPercent}%, 
         rgba(239, 68, 68, 0.6) ${loadedPercent}%, 
         rgba(239, 68, 68, 0.6) 100%)`;
 }
@@ -573,6 +579,18 @@ async function getSharedModelsConfig() {
         const resp = await fetch('./config/models.json');
         if (resp.ok) {
             sharedModelsConfig = await resp.json();
+            Object.values(sharedModelsConfig.models || {}).forEach(model => {
+                if (!Array.isArray(model.variants)) return;
+                model.variants.forEach(variant => {
+                    if (variant.id === model.id) return;
+                    sharedModelsConfig.models[variant.id] = {
+                        ...variant,
+                        category: model.category,
+                        resolution: model.resolution,
+                        hidden: true
+                    };
+                });
+            });
             return sharedModelsConfig;
         }
     } catch (err) {
@@ -613,7 +631,7 @@ export function initModelCategoryBar() {
         if (!sharedModelsConfig || !sharedModelsConfig.models) return;
 
         const matchingModels = Object.values(sharedModelsConfig.models).filter(
-            m => m.category && m.category.toLowerCase() === categoryName.toLowerCase()
+            m => !m.hidden && m.category && m.category.toLowerCase() === categoryName.toLowerCase()
         );
 
         if (matchingModels.length === 0) {
@@ -621,20 +639,14 @@ export function initModelCategoryBar() {
             return;
         }
 
-        matchingModels.forEach((model) => {
-            const btn = document.createElement('button');
-            btn.className = `model-select-btn ${model.id === stateManager.activeModel ? 'active' : ''}`;
-            btn.setAttribute('data-model-id', model.id);
-            btn.textContent = model.name;
-
-            btn.addEventListener('click', async () => {
+        async function handleModelSelection(model, btn) {
                 if (stateManager.activeModel === model.id) return;
 
                 document.querySelectorAll('#model-list-container .model-select-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
 
                 const labelSpan = modelBtn.querySelector('span');
-                if (labelSpan) labelSpan.textContent = model.name;
+                if (labelSpan) labelSpan.textContent = model.displayName || model.name;
 
                 if (isPlaying) pausePlayback();
 
@@ -716,9 +728,9 @@ export function initModelCategoryBar() {
                 }
 
                 if (shaderLayerRef && typeof shaderLayerRef.updatePalette === 'function') {
-                    shaderLayerRef.updatePalette(activeCfg?.palette || nextParam);
+                    shaderLayerRef.updatePalette(activeCfg?.id || nextParam);
                 }
-                try { updatePolarPalette(activeCfg?.palette || nextParam); } catch (e) {}
+                try { updatePolarPalette(activeCfg?.id || nextParam); } catch (e) {}
 
                 // Sync parameter category buttons so only parameters valid for this model are visible
                 if (typeof refreshParamCategoryUI === 'function') {
@@ -779,9 +791,54 @@ export function initModelCategoryBar() {
                         showToast(`❌ Failed to load model ${model.name}`);
                     }
                 }
+        }
+
+        function createModelButton(model) {
+            const btn = document.createElement('button');
+            btn.className = `model-select-btn ${model.id === stateManager.activeModel ? 'active' : ''}`;
+            btn.setAttribute('data-model-id', model.id);
+            btn.textContent = model.name;
+            btn.addEventListener('click', () => handleModelSelection(model, btn));
+            return btn;
+        }
+
+        matchingModels.forEach((model) => {
+            if (model.id !== 'aifs_ens' || !Array.isArray(model.variants)) {
+                modelListContainer.appendChild(createModelButton(model));
+                return;
+            }
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'model-variant-dropdown';
+
+            const toggle = document.createElement('button');
+            toggle.className = 'model-select-btn model-variant-toggle';
+            toggle.type = 'button';
+            toggle.textContent = 'AIFS-ENS';
+
+            const menu = document.createElement('div');
+            menu.className = 'model-variant-menu';
+            menu.style.display = 'none';
+
+            model.variants.forEach(variant => {
+                const variantBtn = createModelButton(variant);
+                variantBtn.classList.toggle('active', variant.id === stateManager.activeModel);
+                variantBtn.addEventListener('click', () => {
+                    menu.style.display = 'none';
+                    wrapper.classList.remove('open');
+                });
+                menu.appendChild(variantBtn);
             });
 
-            modelListContainer.appendChild(btn);
+            toggle.addEventListener('click', event => {
+                event.stopPropagation();
+                const isOpen = menu.style.display === 'block';
+                menu.style.display = isOpen ? 'none' : 'block';
+                wrapper.classList.toggle('open', !isOpen);
+            });
+
+            wrapper.append(toggle, menu);
+            modelListContainer.appendChild(wrapper);
         });
     }
 
@@ -971,10 +1028,11 @@ export function initParameterCategoryBar() {
                     initLayer(param.shader || 'scalar');
                 }
 
+                const targetPaletteParam = param.id === '2t' ? '2t' : (param.palette || param.id);
                 if (shaderLayerRef && typeof shaderLayerRef.updatePalette === 'function') {
-                    shaderLayerRef.updatePalette(param.palette || param.id);
+                    shaderLayerRef.updatePalette(targetPaletteParam);
                 }
-                try { updatePolarPalette(param.palette || param.id); } catch (e) {}
+                try { updatePolarPalette(targetPaletteParam); } catch (e) {}
 
                 try {
                     // 🌟 2. Pass activeRunObj so the same forecast run (e.g. 00Z) loads for the new parameter
@@ -1149,6 +1207,7 @@ export function initViewerUI(stepCallback, themeCallback = null, viewCallback = 
     initParameterCategoryBar();
     initThemeToggle();
     initUnitToggle(unitsCallback);
+    initBasemapEditor();
     initViewSelector(viewCallback);
     initKeyboardControls(zoomCallback);
     initTiltSelector();
@@ -1344,7 +1403,12 @@ function initModelRunDropdown() {
                 stateManager.activeModelRun = isLatest ? null : run.id;
                 stateManager.activeRunObj = isLatest ? null : run;
                 
-                await fetchManifest(isLatest ? null : run); 
+                if (isLatest) {
+                    stateManager.currentDate = null;
+                    stateManager.currentCycle = null;
+                }
+                
+                await fetchManifest(isLatest ? null : run);
 
                 const bitmap0 = await loadChunkBitmap(0, thisGen);
                 if (shaderLayerRef && thisGen === stateManager.loadGeneration) {

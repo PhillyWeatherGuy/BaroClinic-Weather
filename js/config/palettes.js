@@ -1,60 +1,152 @@
-// js/config/palettes.js
+import { stateManager } from '../core/stateManager.js';
+
+export function valueToFahrenheit(val, unit = '') {
+    if (val === undefined || isNaN(val)) return 0;
+    const u = (unit || '').toLowerCase();
+    if (val > 150) {
+        // Kelvin (e.g. 216.4833 K = -70°F, 273.15 K = 32°F)
+        return (val - 273.15) * (9 / 5) + 32;
+    }
+    if (u.includes('c') || u.includes('celsius')) {
+        return (val * 9 / 5) + 32;
+    }
+    return val;
+}
 
 /**
- * 🌡️ Exact 2m Temperature Palette extracted from provided_colors[::-1]
+ * 🌡️ Exact Temperature Palette (-58°F to 104°F)
  */
-export const TEMP_PALETTE = [
-    "#E4E3E7", "#B3B1B7", "#ADACB5", "#A8A6B2", "#9E9DAC", "#9D9CAF", "#9897AE", "#9693AF",
-"#908BAB", "#8E89AC", "#8E85AC", "#887BA6", "#806D9E", "#8169A0", "#8367A2", "#8467A3",
-"#81659F", "#8164A0", "#795B9D", "#72539A", "#73539E", "#664393", "#5E378C", "#5B308B",
-"#5D3090", "#5C288E", "#5E2891", "#5E2690", "#5A1E8B", "#5C1C8B", "#591587", "#5A1286",
-"#570D81", "#570D81", "#570D81", "#570D81", "#5E0C7F", "#6D1485", "#701280", "#761581",
-"#78157F", "#821A81", "#85177B", "#921E80", "#941C7D", "#991F7E", "#9B1F7C", "#9C1E7C",
-"#9E1D7B", "#A3217D", "#A4217B", "#AE247B", "#B2247A", "#B6267B", "#B82579", "#BF287A",
-"#C22778", "#C7297A", "#CA2B79", "#D12D7A", "#D22C7A", "#D12B79", "#D5307E", "#D53280",
-"#D1317E", "#DF418E", "#E54B97", "#E44D98", "#E34F99", "#E859A1", "#E75FA5", "#EA68AC",
-"#E669AC", "#EA71B2", "#DE77B1", "#EB8FC5", "#E58EC2", "#E48FC3", "#E391C4", "#E193C4",
-"#DF97C6", "#DA98C5", "#D59AC4", "#D6A3C9", "#CDA6C6", "#C8AEC9", "#C2B2CA", "#BEB5CC",
-"#BDB8CF", "#C3BFD6", "#C3C0D8", "#C7C7DE", "#BEC3D9", "#C6D1E5", "#C1D2E5", "#BBD4E4",
-"#B9D9E8", "#B5DBE6", "#B8DFE9", "#B9E1EA", "#BCE4ED", "#BCE5EC", "#BDE7ED", "#BEE8EE",
-"#BCE5EB", "#B9E5EE", "#ABD9E4", "#A9D8E7", "#9DCDE0", "#94C3DA", "#8AB8D1", "#89B6CF",
-"#7DAAC1", "#699DAC", "#60939B", "#629392", "#608A85", "#648882", "#668683", "#678686",
-"#678686", "#678584", "#678685", "#688586", "#6D8789", "#6F868A",
-"#678584", "#678685",
-"#9EA1A8", "#A2A1A7", "#AFAFB4", "#AFAEB2", "#B3B1B4", "#551F80", "#552283", "#542182",
-"#572280", "#57237B", "#511C72", "#5B2374", "#622671", "#642668", "#662560", "#67255A",
-"#672558", "#672557", "#672557", "#672557", "#682555", "#6A254E", "#6B2544", "#6D253D",
-"#752635", "#782531", "#7A252C", "#802728", "#852822", "#89271B", "#8E2919", "#9A3520",
-"#9A381E", "#A1442A", "#A0482F", "#A04D38", "#9D513D", "#9E5745", "#9E5C4C", "#A56753",
-"#A76951", "#B5765D", "#B77760", "#B97A67", "#B47767", "#C58D80", "#B88477", "#C79591",
-"#D19F9E", "#D19F9D", "#D2A19D", "#D6A9A3", "#D6AFA6", "#DDBCB0", "#DCBFB1", "#DBBFB4",
-"#E1C9BE", "#E5D1C7", "#ECDAD2", "#E9DAD3", "#ECDEDA", "#F6E7E5", "#F7E7E6", "#F5E6E7",
-"#F3E7E7", "#EFE7E7", "#EBE8E8", "#E7E9E9", "#E3E9E9", "#E1EAEA", "#DDEBEC", "#D9EAEC",
-"#D6EAEC", "#D3EBEE", "#D0ECEE", "#CCEDEE", "#C8ECEE", "#C4EAEC", "#B2DDE7", "#AFDCEA",
-"#A4D2E4", "#9CCCE3", "#8EBEDD", "#8CBCE1", "#81B1DA", "#7BAAD6", "#719FCD", "#739FCD",
-"#6A94C2", "#6D92C2", "#6889B9", "#6684B6", "#607CAD", "#6079AB", "#5A71A2", "#586D9F",
-"#526395", "#535F93", "#4F578C", "#50548B", "#53558C", "#54558D", "#61619A", "#60619B",
-"#6C6CA8", "#7271AE", "#7E7DB7", "#7F7FB4", "#8988B8", "#8F8DB0", "#9D9AB3", "#A1A0AC",
-"#AEADAD", "#AFAFA4", "#BDBDA8", "#BEBF9F", "#CDCDA4", "#CFCE9A", "#DADA9E", "#E1E097",
-"#EFEF97", "#F5F490", "#FEFD91", "#FFFE8C", "#FAF27E", "#FCF07C", "#F8E874", "#FCE774",
-"#F7DD6A", "#F9DA68", "#F4D05E", "#F3CD5B", "#F0C654", "#F2C352", "#EFBB4B", "#EFB748",
-"#EBAF42", "#EFAF43", "#ECA63D", "#EDA13C", "#F19C3B", "#EF9838", "#EE9336", "#F09137",
-"#EC8A33", "#EC8632", "#EC8431", "#EC8232", "#E87B2F", "#E8772E", "#E8722E", "#E66C2C",
-"#E76B2C", "#E5682C", "#E4672B", "#E5652A", "#E5642C", "#E1612C", "#D45725", "#CD5124",
-"#C64B22", "#C44A24", "#B8401B", "#B13A1C", "#AA3319", "#A02A14", "#9C2816", "#962717",
-"#8A1F12", "#7E190F", "#73140B", "#70170F", "#6A160F", "#671A11", "#651B10", "#652011",
-"#622210", "#602515", "#5C2B1A", "#572E1D", "#523020", "#4F3526", "#4F3A2A", "#52412F",
-"#52452F", "#595039", "#5D5142", "#65574A", "#6A594D", "#736156", "#766359", "#7C675E",
-"#836E65", "#8D7771", "#8E7674", "#947E79", "#907C75", "#9D8980", "#A18D82", "#A68F85",
-"#AD8780", "#AB847E", "#A87F7A", "#A47976", "#A27574", "#A17272", "#9F6E6F", "#9F6C6E",
-"#9E6A6C", "#9B6569", "#996166", "#985E63", "#975B61", "#95575E", "#93545C", "#92515B",
-"#914E59", "#8F4A57", "#8D4755", "#8C4555", "#8C4356", "#873F52", "#833C50", "#803A4E",
-"#7E394D", "#7A374B", "#763449", "#733348", "#713246", "#6E3145", "#6B3144", "#663344",
-"#633644", "#5F3844", "#583D44", "#614C4E", "#5C5150", "#53504D", "#52544E", "#53544C",
-"#58594E", "#565B4E", "#5C6555", "#5A6452", "#5D6854", "#5F6D57", "#63755D", "#60765F",
-"#607B64", "#5F7C65", "#64856D", "#64856D", "#64856D", "#64856F", "#648572", "#668576",
-"#69867C", "#728982", "#7A8A86", "#909896"
+export const TEMP_COLORS = [
+    "#2F1E68", "#3B2184", "#461D87", "#5A1087", "#5B1086", "#5A0F85", "#5A0F85", "#5A0F85",
+    "#5C0F88", "#752180", "#822972", "#85296C", "#842970", "#812A6F", "#942674", "#AD267C",
+    "#BA277E", "#B6277C", "#B4267E", "#B6277C", "#BB2777", "#DD3D8F", "#DF3C88", "#E03C8A",
+    "#E03C8A", "#E03C8A", "#E03C8A", "#E03C8A", "#E03D88", "#E661AA", "#E066AA", "#EB69AF",
+    "#EA6AAF", "#E869AD", "#E87DBA", "#E78FC4", "#E392C3", "#E491C1", "#E491C2", "#DD96C3",
+    "#DCA5CD", "#D7A6CC", "#D7A6CC", "#D7A6CE", "#DAA5CE", "#D4A7CD", "#D0BAD7", "#C6C3DA",
+    "#C7C2DD", "#C7C2DE", "#C5C6DF", "#C2CFE4", "#BDD1E4", "#BDD3E7", "#BDDAEB", "#B9DEEB",
+    "#B6E1EC", "#B6E5EE", "#B3E8F1", "#B5EFF5", "#B1F1F6", "#AFF6F6", "#AAF2F2", "#A0E5E6",
+    "#95D9DA", "#8BCCCE", "#80C0C1", "#77B4B6", "#6DA8A8", "#5B9493", "#518787", "#457877",
+    "#3B6C6B", "#32605F", "#285452", "#1F4747", "#173D3D", "#264E4E", "#335A5B", "#456A6A",
+    "#527373", "#5D7B7B", "#6C8789", "#768F91", "#84999B", "#94A4A4", "#A0ADAD", "#AEB6BA",
+    "#B9C1BB", "#D2D0E6", "#332378", "#39208D", "#47227E", "#54216B", "#60235F", "#6B2553",
+    "#7D283F", "#872B35", "#983533", "#A2423C", "#AD5956", "#BD706E", "#C68887", "#D59F9E",
+    "#E1B4B2", "#EAC9C8", "#F3DCDB", "#F3E8E8", "#E6EAEA", "#D9EBEF", "#CFEDEC", "#B3DEEA",
+    "#9ACAE8", "#73A2CE", "#6D92C1", "#6177AA", "#526096", "#51558F", "#6969A6", "#8989B7",
+    "#A5A4A8", "#C0C19E", "#DFDF9C", "#FEFD92", "#FBEB76", "#F3D561", "#F1BE4D", "#EEAE40",
+    "#F09D39", "#ED8B34", "#E97B30", "#E66A2C", "#E4632B", "#D15326", "#B9401E", "#9A2916",
+    "#751913", "#671815", "#54211E", "#523528", "#594642", "#705E5D", "#836866", "#968278",
+    "#B1857E", "#B2847F", "#B07F7C", "#AA7272", "#8D6262", "#8C6361", "#945F62", "#8A3D46",
+    "#722746", "#70264E", "#584640", "#514745", "#404547", "#445354", "#36684C", "#357544",
+    "#357643", "#418D4D", "#377347"
 ];
+
+export const TEMP_STOPS_F = Array.from({ length: 163 }, (_, i) => -58 + i);
+
+export const TEMP_MIN_F = -58.0;
+export const TEMP_MAX_F = 104.0;
+export const TEMP_TICKS_F = [-58.0, -40.0, -20.0, 0.0, 20.0, 32.0, 40.0, 60.0, 80.0, 100.0, 104.0];
+
+export function tempToColorF(f) {
+    if (f <= TEMP_STOPS_F[0]) return TEMP_COLORS[0];
+    if (f >= TEMP_STOPS_F[TEMP_STOPS_F.length - 1]) return TEMP_COLORS[TEMP_COLORS.length - 1];
+
+    const idx = Math.round(f) - TEMP_STOPS_F[0];
+    return TEMP_COLORS[Math.max(0, Math.min(TEMP_COLORS.length - 1, idx))];
+}
+
+export function createTemperaturePalette(colors = TEMP_COLORS, stops = TEMP_STOPS_F, numEntries = 256, customManifest = null, customMinF = null, customMaxF = null) {
+    let minF = customMinF;
+    let maxF = customMaxF;
+
+    if (minF === null || maxF === null) {
+        const activeManifest = customManifest || stateManager.manifest;
+        const activeConfig = stateManager.paramConfig;
+        const scaling = activeManifest?.scaling || activeConfig?.scaling;
+        const unit = (activeManifest?.unit || activeConfig?.unit || '').trim();
+
+        if (scaling && scaling.min_val !== undefined && scaling.max_val !== undefined) {
+            minF = valueToFahrenheit(Number(scaling.min_val), unit);
+            maxF = valueToFahrenheit(Number(scaling.max_val), unit);
+        } else {
+            // Default backend range in parameters.json is 216.4833K (-70°F) to 327.5944K (130°F)
+            minF = -70.0;
+            maxF = 130.0;
+        }
+    }
+
+    const minStop = stops[0];
+    const maxStop = stops[stops.length - 1];
+
+    return Array.from({ length: numEntries }, (_, index) => {
+        const f = minF + (index / (numEntries - 1)) * (maxF - minF);
+        if (f <= minStop) return colors[0];
+        if (f >= maxStop) return colors[colors.length - 1];
+        const idx = Math.round(f) - minStop;
+        return colors[Math.max(0, Math.min(colors.length - 1, idx))];
+    });
+}
+
+const TEMP_2M_COLORS = [
+    "#E4E3E7", "#B3B1B7", "#ADACB5", "#A8A6B2", "#9E9DAC", "#9D9CAF", "#9897AE", "#9693AF",
+    "#908BAB", "#8E89AC", "#8E85AC", "#887BA6", "#806D9E", "#8169A0", "#8367A2", "#8467A3",
+    "#81659F", "#8164A0", "#795B9D", "#72539A", "#73539E", "#664393", "#5E378C", "#5B308B",
+    "#5D3090", "#5C288E", "#5E2891", "#5E2690", "#5A1E8B", "#5C1C8B", "#591587", "#5A1286",
+    "#570D81", "#570D81", "#570D81", "#570D81", "#5E0C7F", "#6D1485", "#701280", "#761581",
+    "#78157F", "#821A81", "#85177B", "#921E80", "#941C7D", "#991F7E", "#9B1F7C", "#9C1E7C",
+    "#9E1D7B", "#A3217D", "#A4217B", "#AE247B", "#B2247A", "#B6267B", "#B82579", "#BF287A",
+    "#C22778", "#C7297A", "#CA2B79", "#D12D7A", "#D22C7A", "#D12B79", "#D5307E", "#D53280",
+    "#D1317E", "#DF418E", "#E54B97", "#E44D98", "#E34F99", "#E859A1", "#E75FA5", "#EA68AC",
+    "#E669AC", "#EA71B2", "#DE77B1", "#EB8FC5", "#E58EC2", "#E48FC3", "#E391C4", "#E193C4",
+    "#DF97C6", "#DA98C5", "#D59AC4", "#D6A3C9", "#CDA6C6", "#C8AEC9", "#C2B2CA", "#BEB5CC",
+    "#BDB8CF", "#C3BFD6", "#C3C0D8", "#C7C7DE", "#BEC3D9", "#C6D1E5", "#C1D2E5", "#BBD4E4",
+    "#B9D9E8", "#B5DBE6", "#B8DFE9", "#B9E1EA", "#BCE4ED", "#BCE5EC", "#BDE7ED", "#BEE8EE",
+    "#BCE5EB", "#B9E5EE", "#ABD9E4", "#A9D8E7", "#9DCDE0", "#94C3DA", "#8AB8D1", "#89B6CF",
+    "#7DAAC1", "#699DAC", "#60939B", "#629392", "#608A85", "#648882", "#668683", "#678686",
+    "#678686", "#678584", "#678685", "#688586", "#6D8789", "#6F868A", "#678584", "#678685",
+    "#9EA1A8", "#A2A1A7", "#AFAFB4", "#AFAEB2", "#B3B1B4", "#551F80", "#552283", "#542182",
+    "#572280", "#57237B", "#511C72", "#5B2374", "#622671", "#642668", "#662560", "#67255A",
+    "#672558", "#672557", "#672557", "#672557", "#682555", "#6A254E", "#6B2544", "#6D253D",
+    "#752635", "#782531", "#7A252C", "#802728", "#852822", "#89271B", "#8E2919", "#9A3520",
+    "#9A381E", "#A1442A", "#A0482F", "#A04D38", "#9D513D", "#9E5745", "#9E5C4C", "#A56753",
+    "#A76951", "#B5765D", "#B77760", "#B97A67", "#B47767", "#C58D80", "#B88477", "#C79591",
+    "#D19F9E", "#D19F9D", "#D2A19D", "#D6A9A3", "#D6AFA6", "#DDBCB0", "#DCBFB1", "#DBBFB4",
+    "#E1C9BE", "#E5D1C7", "#ECDAD2", "#E9DAD3", "#ECDEDA", "#F6E7E5", "#F7E7E6", "#F5E6E7",
+    "#F3E7E7", "#EFE7E7", "#EBE8E8", "#E7E9E9", "#E3E9E9", "#E1EAEA", "#DDEBEC", "#D9EAEC",
+    "#D6EAEC", "#D3EBEE", "#D0ECEE", "#CCEDEE", "#C8ECEE", "#C4EAEC", "#B2DDE7", "#AFDCEA",
+    "#A4D2E4", "#9CCCE3", "#8EBEDD", "#8CBCE1", "#81B1DA", "#7BAAD6", "#719FCD", "#739FCD",
+    "#6A94C2", "#6D92C2", "#6889B9", "#6684B6", "#607CAD", "#6079AB", "#5A71A2", "#586D9F",
+    "#526395", "#535F93", "#4F578C", "#50548B", "#53558C", "#54558D", "#61619A", "#60619B",
+    "#6C6CA8", "#7271AE", "#7E7DB7", "#7F7FB4", "#8988B8", "#8F8DB0", "#9D9AB3", "#A1A0AC",
+    "#AEADAD", "#AFAFA4", "#BDBDA8", "#BEBF9F", "#CDCDA4", "#CFCE9A", "#DADA9E", "#E1E097",
+    "#EFEF97", "#F5F490", "#FEFD91", "#FFFE8C", "#FAF27E", "#FCF07C", "#F8E874", "#FCE774",
+    "#F7DD6A", "#F9DA68", "#F4D05E", "#F3CD5B", "#F0C654", "#F2C352", "#EFBB4B", "#EFB748",
+    "#EBAF42", "#EFAF43", "#ECA63D", "#EDA13C", "#F19C3B", "#EF9838", "#EE9336", "#F09137",
+    "#EC8A33", "#EC8632", "#EC8431", "#EC8232", "#E87B2F", "#E8772E", "#E8722E", "#E66C2C",
+    "#E76B2C", "#E5682C", "#E4672B", "#E5652A", "#E5642C", "#E1612C", "#D45725", "#CD5124",
+    "#C64B22", "#C44A24", "#B8401B", "#B13A1C", "#AA3319", "#A02A14", "#9C2816", "#962717",
+    "#8A1F12", "#7E190F", "#73140B", "#6A160F", "#671A11", "#651B10", "#652011", "#622210",
+    "#602515", "#5C2B1A", "#572E1D", "#523020", "#4F3526", "#4F3A2A", "#52412F", "#52452F",
+    "#595039", "#5D5142", "#65574A", "#6A594D", "#736156", "#766359", "#7C675E", "#836E65",
+    "#8D7771", "#8E7674", "#947E79", "#907C75", "#9D8980", "#A18D82", "#A68F85", "#AD8780",
+    "#AB847E", "#A87F7A", "#A47976", "#A27574", "#A17272", "#9F6E6F", "#9F6C6E", "#9E6A6C",
+    "#9B6569", "#996166", "#985E63", "#975B61", "#95575E", "#93545C", "#92515B", "#914E59",
+    "#8F4A57", "#8D4755", "#8C4555", "#8C4356", "#873F52", "#833C50", "#803A4E", "#7E394D",
+    "#7A374B", "#763449", "#733348", "#713246", "#6E3145", "#6B3144", "#663344", "#633644",
+    "#5F3844", "#583D44", "#614C4E", "#5C5150", "#53504D", "#52544E", "#53544C", "#58594E",
+    "#565B4E", "#5C6555", "#5A6452", "#5D6854", "#5F6D57", "#63755D", "#60765F", "#607B64",
+    "#5F7C65", "#64856D", "#64856D", "#64856D", "#64856F", "#648572", "#668576", "#69867C",
+    "#728982", "#7A8A86", "#909896"
+];
+
+function createLinearPalette(colors, numEntries = 256) {
+    return Array.from({ length: numEntries }, (_, index) => {
+        const colorIndex = Math.round((index / (numEntries - 1)) * (colors.length - 1));
+        return colors[colorIndex];
+    });
+}
+
+export const TEMP_PALETTE = createTemperaturePalette(TEMP_COLORS, TEMP_STOPS_F);
+export const TEMP_2M_PALETTE = createLinearPalette(TEMP_2M_COLORS);
 
 // 🌧️ Matplotlib Light Mode Precip Levels (Inches)
 const LIGHT_PRECIP_LEVELS = [
@@ -467,8 +559,12 @@ export const W10_PALETTE = createNonLinearPrecipPalette(
 /**
  * 🌟 Dynamic Palette Selector
  */
-export function getPaletteForParameter(paramId) {
+export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
+    const active = (stateManager.activeParam || stateManager.paramConfig?.id || '').toLowerCase();
+    if (id === '2t' || (id === 'temp' && (active === '2t' || !active))) {
+        return TEMP_2M_PALETTE;
+    }
     if (id === 'prate') {
         return PRATE_PALETTE;
     }
@@ -508,5 +604,6 @@ export function getPaletteForParameter(paramId) {
     if (id.includes('wind')) {
         return W850_PALETTE;
     }
-    return TEMP_PALETTE;
+    // All other parameters (temperatures: t1000, t925, t850, t700, t600, t500, t400, etc.)
+    return createTemperaturePalette(TEMP_COLORS, TEMP_STOPS_F, 256, manifest);
 }
