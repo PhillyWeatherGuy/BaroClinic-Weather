@@ -367,10 +367,19 @@ export function createPrecipShaderLayer(mapInstance) {
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-                gl.texImage2D(
-                    gl.TEXTURE_2D, 0, gl.RGBA, 
-                    gl.RGBA, gl.UNSIGNED_BYTE, img
-                );
+                if (source.isRaw) {
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+                    gl.texImage2D(
+                        gl.TEXTURE_2D, 0, gl.LUMINANCE,
+                        source.width, source.height, 0,
+                        gl.LUMINANCE, gl.UNSIGNED_BYTE, img
+                    );
+                } else {
+                    gl.texImage2D(
+                        gl.TEXTURE_2D, 0, gl.RGBA,
+                        gl.RGBA, gl.UNSIGNED_BYTE, img
+                    );
+                }
                 
                 // 🌟 DYNAMIC TEXTURE FILTERING: Crisp pixels for HRRR, smooth gradients for ECMWF
                 const filter = stateManager.activeModel === 'hrrr' ? gl.NEAREST : gl.LINEAR;
