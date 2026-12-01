@@ -454,17 +454,50 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         preloadChunkTexture: function(chunkIndex, source) {
             if (!this.gl || !source) return;
             const gl = this.gl;
+            let scratchBuf = null;
 
-            const uploadSingle = (img) => {
+            const uploadSingle = (img, ptypeImg = null) => {
                 const tex = gl.createTexture();
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-                gl.texImage2D(
-                    gl.TEXTURE_2D, 0, gl.RGBA, 
-                    gl.RGBA, gl.UNSIGNED_BYTE, img
-                );
-                
+                if (source.isRaw) {
+                    const w = source.width;
+                    const h = source.height;
+                    const total = w * h;
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+                    if (ptypeImg) {
+                        if (gl.RG8 !== undefined && gl.RG !== undefined) {
+                            if (!scratchBuf || scratchBuf.length !== total * 2) {
+                                scratchBuf = new Uint8Array(total * 2);
+                            }
+                            for (let i = 0; i < total; i++) {
+                                scratchBuf[i * 2] = img[i];
+                                scratchBuf[i * 2 + 1] = ptypeImg[i];
+                            }
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, scratchBuf);
+                        } else {
+                            if (!scratchBuf || scratchBuf.length !== total * 4) {
+                                scratchBuf = new Uint8Array(total * 4);
+                            }
+                            for (let i = 0; i < total; i++) {
+                                scratchBuf[i * 4] = img[i];
+                                scratchBuf[i * 4 + 1] = ptypeImg[i];
+                                scratchBuf[i * 4 + 3] = 255;
+                            }
+                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, scratchBuf);
+                        }
+                    } else {
+                        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, w, h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, img);
+                    }
+                } else {
+                    gl.texImage2D(
+                        gl.TEXTURE_2D, 0, gl.RGBA,
+                        gl.RGBA, gl.UNSIGNED_BYTE, img
+                    );
+                }
+
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -479,7 +512,8 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 source.frames.forEach((frameBmp, fIdx) => {
                     const key = `${chunkIndex}_${fIdx}`;
                     if (!this.chunkTextures[key] && frameBmp) {
-                        this.chunkTextures[key] = uploadSingle(frameBmp);
+                        const ptypeBmp = source.ptypeFrames ? source.ptypeFrames[fIdx] : null;
+                        this.chunkTextures[key] = uploadSingle(frameBmp, ptypeBmp);
                     }
                 });
             } else {
