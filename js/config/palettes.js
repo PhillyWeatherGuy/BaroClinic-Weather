@@ -16,7 +16,7 @@ export function valueToFahrenheit(val, unit = '') {
 /**
  * 🌡️ Exact Temperature Palette (-58°F to 104°F)
  */
-const TEMP_COLORS = [
+export const TEMP_COLORS = [
     "#2F1E68", "#3B2184", "#461D87", "#5A1087", "#5B1086", "#5A0F85", "#5A0F85", "#5A0F85",
     "#5C0F88", "#752180", "#822972", "#85296C", "#842970", "#812A6F", "#942674", "#AD267C",
     "#BA277E", "#B6277C", "#B4267E", "#B6277C", "#BB2777", "#DD3D8F", "#DF3C88", "#E03C8A",
