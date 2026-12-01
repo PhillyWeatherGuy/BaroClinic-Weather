@@ -219,8 +219,6 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         id: 'weather-gpu-shader',
         type: 'custom',
         chunkTextures: {},
-        frameSources: {},
-        textureLru: [],
         activeTex: null,
         paletteTex: null,
         frzrPaletteTex: null,
@@ -238,22 +236,11 @@ export function createPrecipTypeShaderLayer(mapInstance) {
                 }
             }
             this.chunkTextures = {};
-            this.frameSources = {};
-            this.textureLru = [];
             this.activeTex = null;
-        },
-
-        onRemove: function(map, gl) {
-            this.clearTextures();
-            for (const key of ['paletteTex', 'frzrPaletteTex', 'sleetPaletteTex', 'snowPaletteTex']) {
-                if (this[key]) { gl.deleteTexture(this[key]); this[key] = null; }
+            for (const key of ['frzrPaletteTex', 'sleetPaletteTex', 'snowPaletteTex']) {
+                if (this[key]) this.gl.deleteTexture(this[key]);
+                this[key] = null;
             }
-            if (this.mercVertexBuffer) { gl.deleteBuffer(this.mercVertexBuffer); this.mercVertexBuffer = null; }
-            if (this.globeVertexBuffer) { gl.deleteBuffer(this.globeVertexBuffer); this.globeVertexBuffer = null; }
-            for (const k in this.programs) {
-                if (this.programs[k]) gl.deleteProgram(this.programs[k]);
-            }
-            this.programs = {};
         },
 
         updatePalette: function(paramIdOrHexArray) {
@@ -466,114 +453,50 @@ export function createPrecipTypeShaderLayer(mapInstance) {
         
         preloadChunkTexture: function(chunkIndex, source) {
             if (!this.gl || !source) return;
+            const gl = this.gl;
+
+            const uploadSingle = (img) => {
+                const tex = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, tex);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+                gl.texImage2D(
+                    gl.TEXTURE_2D, 0, gl.RGBA, 
+                    gl.RGBA, gl.UNSIGNED_BYTE, img
+                );
+                
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                return tex;
+            };
 
             if (source.frames && Array.isArray(source.frames)) {
                 if (source.width && source.height) {
                     this.texResolution = [source.width, source.height];
                 }
-                const hasPtype = Boolean(source.hasPtype && source.ptypeFrames);
-                source.frames.forEach((frameData, fIdx) => {
+                source.frames.forEach((frameBmp, fIdx) => {
                     const key = `${chunkIndex}_${fIdx}`;
-                    if (!this.frameSources[key] && frameData) {
-                        this.frameSources[key] = source.isRaw
-                            ? {
-                                isRaw: true,
-                                rawBytes: frameData,
-                                ptypeBytes: hasPtype ? source.ptypeFrames[fIdx] : null,
-                                width: source.width,
-                                height: source.height
-                            }
-                            : { isRaw: false, img: frameData, width: source.width, height: source.height };
+                    if (!this.chunkTextures[key] && frameBmp) {
+                        this.chunkTextures[key] = uploadSingle(frameBmp);
                     }
                 });
             } else {
                 const key = `${chunkIndex}_0`;
-                if (!this.frameSources[key]) {
-                    this.frameSources[key] = { isRaw: false, img: source };
+                if (!this.chunkTextures[key]) {
+                    this.chunkTextures[key] = uploadSingle(source);
                 }
-                this.frameSources[chunkIndex] = this.frameSources[key];
+                this.chunkTextures[chunkIndex] = this.chunkTextures[key];
             }
         },
 
         updateFrame: function (frameState) {
             if (!this.gl || !frameState) return;
-            const gl = this.gl;
             const cIdx = frameState.chunkIndex;
             const fIdx = frameState.frameIndex !== undefined ? frameState.frameIndex : (frameState.col || 0);
-            const key = this.frameSources[`${cIdx}_${fIdx}`] || this.chunkTextures[`${cIdx}_${fIdx}`]
-                ? `${cIdx}_${fIdx}`
-                : String(cIdx);
-
-            if (!this.chunkTextures[key] && this.frameSources[key]) {
-                const src = this.frameSources[key];
-                const tex = gl.createTexture();
-                gl.bindTexture(gl.TEXTURE_2D, tex);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-
-                if (src.isRaw && src.rawBytes) {
-                    const isWebGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
-                    const numPixels = src.width * src.height;
-                    if (src.ptypeBytes) {
-                        if (isWebGL2) {
-                            const rgData = new Uint8Array(numPixels * 2);
-                            for (let i = 0; i < numPixels; i++) {
-                                rgData[i * 2] = src.rawBytes[i];
-                                rgData[i * 2 + 1] = src.ptypeBytes[i];
-                            }
-                            gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
-                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, src.width, src.height, 0, gl.RG, gl.UNSIGNED_BYTE, rgData);
-                        } else {
-                            const rgbaData = new Uint8Array(numPixels * 4);
-                            for (let i = 0; i < numPixels; i++) {
-                                rgbaData[i * 4] = src.rawBytes[i];
-                                rgbaData[i * 4 + 1] = src.ptypeBytes[i];
-                                rgbaData[i * 4 + 3] = 255;
-                            }
-                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, src.width, src.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaData);
-                        }
-                    } else {
-                        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-                        if (isWebGL2) {
-                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, src.width, src.height, 0, gl.RED, gl.UNSIGNED_BYTE, src.rawBytes);
-                        } else {
-                            gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, src.width, src.height, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, src.rawBytes);
-                        }
-                    }
-                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-                } else if (src.img) {
-                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src.img);
-                }
-
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-                this.chunkTextures[key] = tex;
-            }
-
-            if (this.chunkTextures[key]) {
-                const lruIdx = this.textureLru.indexOf(key);
-                if (lruIdx !== -1) this.textureLru.splice(lruIdx, 1);
-                this.textureLru.push(key);
-
-                const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-                const maxTextures = isMobile ? 12 : 48;
-                while (this.textureLru.length > maxTextures) {
-                    const oldestKey = this.textureLru.shift();
-                    if (oldestKey !== key && this.chunkTextures[oldestKey]) {
-                        gl.deleteTexture(this.chunkTextures[oldestKey]);
-                        delete this.chunkTextures[oldestKey];
-                    }
-                }
-
-                const src = this.frameSources[key];
-                if (src?.width && src?.height) {
-                    this.texResolution = [src.width, src.height];
-                }
-                this.activeTex = this.chunkTextures[key];
-            }
-
+            
+            this.activeTex = this.chunkTextures[`${cIdx}_${fIdx}`] || this.chunkTextures[cIdx];
             mapInstance.triggerRepaint();
         },
 
