@@ -766,16 +766,28 @@ function layoutPreviewMatte() {
     const vh = window.innerHeight / z;
 
     const areaLeft = isDesktop ? 48 : 0;
-    const areaTop = isDesktop ? 134 : 92;
-    const areaBottom = document.body.classList.contains('movie-mode-open') ? 293 : 48;
+    const areaTop = isDesktop ? 134 : 68;
+    const areaBottom = document.body.classList.contains('movie-mode-open') ? (isDesktop ? 293 : 285) : 48;
     const areaW = Math.max(160, vw - areaLeft);
     const areaH = Math.max(90, vh - areaTop - areaBottom);
 
-    let frameW = areaW;
-    let frameH = frameW * (9 / 16);
-    if (frameH > areaH) {
+    const isPortraitMobile = !isDesktop && vh > vw;
+    let frameW, frameH;
+    if (isPortraitMobile) {
+        // 🌟 9:16 Vertical Matte for mobile portrait preview
         frameH = areaH;
-        frameW = frameH * (16 / 9);
+        frameW = frameH * (9 / 16);
+        if (frameW > areaW) {
+            frameW = areaW;
+            frameH = frameW * (16 / 9);
+        }
+    } else {
+        frameW = areaW;
+        frameH = frameW * (9 / 16);
+        if (frameH > areaH) {
+            frameH = areaH;
+            frameW = frameH * (16 / 9);
+        }
     }
 
     const fx = areaLeft + (areaW - frameW) / 2;
@@ -1845,24 +1857,31 @@ export async function exportMovieToMp4({
     const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
     const dt = 1 / fps;
 
+    // 🌟 Detect mobile portrait: 1080×1920 (9:16 vertical) vs desktop: 1920×1080 (16:9 widescreen)
+    const isMobilePortrait = (typeof window !== 'undefined') && (
+        window.innerWidth < 768 || (window.innerWidth < 1024 && window.innerHeight > window.innerWidth)
+    );
+    const targetW = isMobilePortrait ? Math.min(width, height) : Math.max(width, height);
+    const targetH = isMobilePortrait ? Math.max(width, height) : Math.min(width, height);
+
     // Offscreen render & composite canvas
     const expCanvas = document.createElement('canvas');
-    expCanvas.width = width;
-    expCanvas.height = height;
+    expCanvas.width = targetW;
+    expCanvas.height = targetH;
     const expCtx = expCanvas.getContext('2d', { willReadFrequently: true });
 
     // Transition snapshot canvas
     const snapCanvas = document.createElement('canvas');
-    snapCanvas.width = width;
-    snapCanvas.height = height;
+    snapCanvas.width = targetW;
+    snapCanvas.height = targetH;
     const snapCtx = snapCanvas.getContext('2d');
 
     const muxer = new window.Mp4Muxer.Muxer({
         target: new window.Mp4Muxer.ArrayBufferTarget(),
         video: {
             codec: 'avc',
-            width,
-            height
+            width: targetW,
+            height: targetH
         },
         fastStart: 'in-memory'
     });
@@ -1870,7 +1889,7 @@ export async function exportMovieToMp4({
     let codec = 'avc1.4d002a';
     try {
         if (typeof VideoEncoder.isConfigSupported === 'function') {
-            const check = await VideoEncoder.isConfigSupported({ codec, width, height });
+            const check = await VideoEncoder.isConfigSupported({ codec, width: targetW, height: targetH });
             if (!check?.supported) codec = 'avc1.42001f';
         }
     } catch (e) {
@@ -1884,16 +1903,17 @@ export async function exportMovieToMp4({
 
     encoder.configure({
         codec,
-        width,
-        height,
+        width: targetW,
+        height: targetH,
         bitrate: 12_000_000,
         framerate: fps
     });
 
     try {
-        // Switch map, draw canvas, and legend into clean 1920x1080 export layout matching Present mode
+        // Switch map, draw canvas, and legend into clean export layout matching Present mode
         document.documentElement.style.zoom = '1';
         document.body.classList.add('movie-exporting');
+        if (isMobilePortrait) document.body.classList.add('is-mobile-export');
         setDrawPlaybackState(true, 0, []);
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         try {
@@ -1962,7 +1982,7 @@ export async function exportMovieToMp4({
 
                 setDrawPlaybackState(true, elapsed, sc.drawings || [], 1);
                 await waitForMapReadyForExport(800);
-                compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+                compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, null, 1, 'none');
 
             } else if (seg.kind === 'transition') {
                 const tr = seg.transition;
@@ -1982,7 +2002,7 @@ export async function exportMovieToMp4({
 
                 // Capture snapshot of outgoing scene once for overlay transitions
                 if (!prevSnapCaptured && ['fade', 'slide', 'wipe'].includes(tr.type)) {
-                    compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
+                    compositeSceneToExportCanvas(snapCanvas, snapCtx, targetW, targetH, null, 1, 'none', true);
                     prevSnapCaptured = true;
                     currentSceneId = nextScene.id;
                     lastShownStep = -1;
@@ -2028,7 +2048,7 @@ export async function exportMovieToMp4({
                     if ((needsVisualCrossfade || tr.type === 'fly') && p >= 0.45 && !trSwitched) {
                         trSwitched = true;
                         trCrossStartSec = t;
-                        compositeSceneToExportCanvas(snapCanvas, snapCtx, width, height, null, 1, 'none', true);
+                        compositeSceneToExportCanvas(snapCanvas, snapCtx, targetW, targetH, null, 1, 'none', true);
                         const persistSnap = buildTransitionDrawings(prevScene, nextScene, 1);
                         setDrawPlaybackState(true, prevDur, persistSnap, 1);
                         currentSceneId = nextScene.id;
@@ -2043,14 +2063,14 @@ export async function exportMovieToMp4({
                     if (trSwitched && trCrossStartSec !== null) {
                         const crossDur = Math.min(0.42, Math.max(0.15, seg.duration * 0.55));
                         const cf = Math.min(1, (t - trCrossStartSec) / crossDur);
-                        compositeSceneToExportCanvas(expCanvas, expCtx, width, height, snapCanvas, cf, 'fade');
+                        compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, snapCanvas, cf, 'fade');
                     } else {
-                        compositeSceneToExportCanvas(expCanvas, expCtx, width, height, null, 1, 'none');
+                        compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, null, 1, 'none');
                     }
                 } else {
                     setDrawPlaybackState(true, 0, nextScene.drawings || [], 1);
                     await waitForMapReadyForExport(800);
-                    compositeSceneToExportCanvas(expCanvas, expCtx, width, height, snapCanvas, p, tr.type);
+                    compositeSceneToExportCanvas(expCanvas, expCtx, targetW, targetH, snapCanvas, p, tr.type);
                 }
             }
 
@@ -2104,7 +2124,7 @@ export async function exportMovieToMp4({
         exportCancelled = false;
         stateManager.globeFoldRange = null;
         stateManager.globeFoldTransition = null;
-        document.body.classList.remove('movie-exporting');
+        document.body.classList.remove('movie-exporting', 'is-mobile-export');
         document.documentElement.style.zoom = savedZoomStyle;
         setDrawPlaybackState(false, 0, null);
         if (wasDrawMode && !isDrawModeActive()) {
