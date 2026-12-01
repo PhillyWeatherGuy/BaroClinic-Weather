@@ -6492,42 +6492,60 @@ body.light-mode .mv-secondary-btn {
     color: #1e293b;
 }
 
-.mv-update-scene-btn {
-    width: 100%;
-    height: 30px;
-    margin-top: 2px;
-    padding: 0 10px;
+.mv-update-top-btn {
     background: rgba(37, 99, 235, 0.16);
-    border: 1px solid #3b82f6;
-    border-radius: 7px;
+    border-color: rgba(59, 130, 246, 0.45);
     color: #93c5fd;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.mv-update-scene-btn:hover {
+.mv-update-top-btn svg {
+    color: #60a5fa;
+    transition: transform 0.2s ease;
+}
+
+.mv-update-top-btn:hover:not(:disabled) {
     background: #2563eb;
-    border-color: #60a5fa;
+    border-color: #3b82f6;
     color: #ffffff;
 }
 
-body.light-mode .mv-update-scene-btn {
+.mv-update-top-btn:hover:not(:disabled) svg {
+    color: #ffffff;
+    transform: rotate(45deg);
+}
+
+.mv-update-top-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+    border-color: #2a3446;
+    color: #64748b;
+    background: transparent;
+}
+
+body.light-mode .mv-update-top-btn {
     background: rgba(37, 99, 235, 0.08);
-    border-color: #2563eb;
+    border-color: rgba(37, 99, 235, 0.35);
     color: #2563eb;
 }
 
-body.light-mode .mv-update-scene-btn:hover {
+body.light-mode .mv-update-top-btn svg {
+    color: #2563eb;
+}
+
+body.light-mode .mv-update-top-btn:hover:not(:disabled) {
     background: #2563eb;
     border-color: #1d4ed8;
     color: #ffffff;
+}
+
+body.light-mode .mv-update-top-btn:hover:not(:disabled) svg {
+    color: #ffffff;
+}
+
+body.light-mode .mv-update-top-btn:disabled {
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    background: transparent;
 }
 
 /* Drawings Tab List */
