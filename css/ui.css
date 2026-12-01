@@ -5736,14 +5736,53 @@ body.light-mode .legend-edit-pencil-btn:hover {
 
     /* Fullscreen mobile portrait export */
     body.movie-exporting.is-mobile-export #map,
+    body.movie-exporting.is-mobile-export #globe-container,
     body.movie-exporting.is-mobile-export #draw-canvas,
     body.movie-exporting.is-mobile-export #legend-canvas-root {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 1080px !important;
+        height: 1920px !important;
+    }
+
+    body.movie-exporting.is-mobile-export .mapboxgl-map,
+    body.movie-exporting.is-mobile-export .maplibregl-map,
+    body.movie-exporting.is-mobile-export .maplibregl-canvas,
+    body.movie-exporting.is-mobile-export canvas {
         width: 1080px !important;
         height: 1920px !important;
     }
 
     body.movie-exporting.is-mobile-export .legend-dock-wrap {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: auto !important;
         width: 1080px !important;
+        height: auto !important;
+        padding: 12px 16px !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 8px !important;
+    }
+
+    body.movie-exporting.is-mobile-export .legend-sec-colorbar {
+        order: -1;
+        width: 100%;
+        max-width: none;
+    }
+
+    body.movie-exporting.is-mobile-export .legend-colorbar-canvas {
+        height: 14px !important;
+    }
+
+    body.movie-exporting.is-mobile-export .legend-sec-header .legend-section-content {
+        font-size: 14px;
+    }
+
+    body.movie-exporting.is-mobile-export .legend-sec-time .legend-section-content {
+        font-size: 11px;
     }
 
     /* 🌟 3. Scaled-Down Bottom Timeline (50px high) */
