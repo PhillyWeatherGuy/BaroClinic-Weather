@@ -284,6 +284,8 @@ export function createHrrrShaderLayer(mapInstance) {
         id: 'weather-gpu-shader',
         type: 'custom',
         chunkTextures: {},
+        frameSources: {},
+        textureLru: [],
         activeTex: null,
         paletteTex: null,
         frzrPaletteTex: null,
@@ -301,11 +303,22 @@ export function createHrrrShaderLayer(mapInstance) {
                 if (this.chunkTextures[key]) this.gl.deleteTexture(this.chunkTextures[key]);
             }
             this.chunkTextures = {};
+            this.frameSources = {};
+            this.textureLru = [];
             this.activeTex = null;
-            if (this.paletteTex) { this.gl.deleteTexture(this.paletteTex); this.paletteTex = null; }
-            if (this.frzrPaletteTex) { this.gl.deleteTexture(this.frzrPaletteTex); this.frzrPaletteTex = null; }
-            if (this.sleetPaletteTex) { this.gl.deleteTexture(this.sleetPaletteTex); this.sleetPaletteTex = null; }
-            if (this.snowPaletteTex) { this.gl.deleteTexture(this.snowPaletteTex); this.snowPaletteTex = null; }
+        },
+
+        onRemove: function (map, gl) {
+            this.clearTextures();
+            for (const key of ['paletteTex', 'frzrPaletteTex', 'sleetPaletteTex', 'snowPaletteTex']) {
+                if (this[key]) { gl.deleteTexture(this[key]); this[key] = null; }
+            }
+            if (this.vertexBuffer) { gl.deleteBuffer(this.vertexBuffer); this.vertexBuffer = null; }
+            for (const k in this.programs) {
+                if (this.programs[k]) gl.deleteProgram(this.programs[k]);
+            }
+            this.programs = {};
+            this.meshBuiltFor = null;
         },
 
         updatePalette: function (paramIdOrHexArray) {
@@ -411,35 +424,47 @@ export function createHrrrShaderLayer(mapInstance) {
         /** source = { frames: Uint8Array[], ptypeFrames?: Uint8Array[], width, height, isRaw: true } */
         preloadChunkTexture: function (chunkIndex, source) {
             if (!this.gl || !source || !source.isRaw) return;
-            const gl = this.gl;
             const hasPtype = Boolean(source.hasPtype && source.ptypeFrames);
             this.hasPtype = hasPtype;
 
             source.frames.forEach((bytes, fIdx) => {
                 const key = `${chunkIndex}_${fIdx}`;
-                if (this.chunkTextures[key] || !bytes) return;
+                if (this.frameSources[key] || !bytes) return;
+                this.frameSources[key] = {
+                    rawBytes: bytes,
+                    ptypeBytes: hasPtype ? source.ptypeFrames[fIdx] : null,
+                    width: source.width,
+                    height: source.height
+                };
+            });
+        },
 
+        updateFrame: function (frameState) {
+            if (!this.gl || !frameState) return;
+            const gl = this.gl;
+            const fIdx = frameState.frameIndex !== undefined ? frameState.frameIndex : (frameState.col || 0);
+            const key = `${frameState.chunkIndex}_${fIdx}`;
+
+            if (!this.chunkTextures[key] && this.frameSources[key]) {
+                const src = this.frameSources[key];
                 const tex = gl.createTexture();
                 gl.bindTexture(gl.TEXTURE_2D, tex);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-                if (hasPtype && source.ptypeFrames[fIdx]) {
-                    // Interleave R (Reflectivity) and G (P-type category)
-                    const ptypeBytes = source.ptypeFrames[fIdx];
-                    const numPixels = source.width * source.height;
+                if (src.ptypeBytes) {
+                    const numPixels = src.width * src.height;
                     const rgData = new Uint8Array(numPixels * 2);
                     for (let i = 0; i < numPixels; i++) {
-                        rgData[i * 2]     = bytes[i];
-                        rgData[i * 2 + 1] = ptypeBytes[i];
+                        rgData[i * 2]     = src.rawBytes[i];
+                        rgData[i * 2 + 1] = src.ptypeBytes[i];
                     }
                     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
-                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, source.width, source.height, 0,
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, src.width, src.height, 0,
                                   gl.RG, gl.UNSIGNED_BYTE, rgData);
                 } else {
-                    // Standard single-channel R8 for temperature, height, wind, etc.
                     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, source.width, source.height, 0,
-                                  gl.RED, gl.UNSIGNED_BYTE, bytes);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, src.width, src.height, 0,
+                                  gl.RED, gl.UNSIGNED_BYTE, src.rawBytes);
                 }
 
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -448,13 +473,25 @@ export function createHrrrShaderLayer(mapInstance) {
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
                 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
                 this.chunkTextures[key] = tex;
-            });
-        },
+            }
 
-        updateFrame: function (frameState) {
-            if (!this.gl || !frameState) return;
-            const fIdx = frameState.frameIndex !== undefined ? frameState.frameIndex : (frameState.col || 0);
-            this.activeTex = this.chunkTextures[`${frameState.chunkIndex}_${fIdx}`] || this.activeTex;
+            if (this.chunkTextures[key]) {
+                const lruIdx = this.textureLru.indexOf(key);
+                if (lruIdx !== -1) this.textureLru.splice(lruIdx, 1);
+                this.textureLru.push(key);
+
+                const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+                const maxTextures = isMobile ? 12 : 48;
+                while (this.textureLru.length > maxTextures) {
+                    const oldestKey = this.textureLru.shift();
+                    if (oldestKey !== key && this.chunkTextures[oldestKey]) {
+                        gl.deleteTexture(this.chunkTextures[oldestKey]);
+                        delete this.chunkTextures[oldestKey];
+                    }
+                }
+                this.activeTex = this.chunkTextures[key];
+            }
+
             mapInstance.triggerRepaint();
         },
 
