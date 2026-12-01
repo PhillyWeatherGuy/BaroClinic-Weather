@@ -5231,33 +5231,32 @@ body.light-mode .legend-edit-pencil-btn:hover {
 }
 
 @media (max-width: 1023px) {
-    .left-tool-rail {
-        top: 46px;
-    }
-
+    /* 🌟 1. Compact Top Nav (36px high) */
     #top-nav {
-        padding: 0 10px;
-        gap: 6px;
+        height: 36px;
+        padding: 0 8px;
+        gap: 4px;
     }
 
     .logo {
-        font-size: 15px;
-        letter-spacing: 0.5px;
+        font-size: 13px;
+        letter-spacing: 0.3px;
     }
 
     .mobile-mode-toggle {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 4px 8px;
+        gap: 4px;
+        height: 23px;
+        padding: 0 6px;
         background: #181d28;
         border: 1px solid #262f3f;
-        border-radius: 6px;
+        border-radius: 5px;
         color: #cbd5e1;
         font-family: 'Roboto', sans-serif;
-        font-size: 11.5px;
+        font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.3px;
+        letter-spacing: 0.2px;
         cursor: pointer;
         white-space: nowrap;
         transition: all 0.2s ease;
@@ -5291,15 +5290,15 @@ body.light-mode .legend-edit-pencil-btn:hover {
         display: flex;
         flex-direction: column;
         position: absolute;
-        top: 48px;
-        left: 10px;
+        top: 38px;
+        left: 8px;
         background: #11151e;
         border: 1px solid #232b3c;
-        border-radius: 8px;
-        padding: 4px;
+        border-radius: 7px;
+        padding: 3px;
         box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
         z-index: 100;
-        min-width: 130px;
+        min-width: 110px;
         gap: 2px;
     }
 
@@ -5312,12 +5311,12 @@ body.light-mode .legend-edit-pencil-btn:hover {
     .mode-nav.mobile-open .mode-nav-btn {
         display: flex;
         width: 100%;
-        height: 32px;
-        padding: 0 10px;
+        height: 26px;
+        padding: 0 8px;
         align-items: center;
         border: none;
-        border-radius: 6px;
-        font-size: 12px;
+        border-radius: 5px;
+        font-size: 11px;
         text-align: left;
         color: #94a3b8;
     }
@@ -5347,7 +5346,7 @@ body.light-mode .legend-edit-pencil-btn:hover {
     }
 
     .nav-right {
-        gap: 6px;
+        gap: 5px;
         min-width: 0;
     }
 
@@ -5365,37 +5364,159 @@ body.light-mode .legend-edit-pencil-btn:hover {
     }
 
     .clock-display {
-        font-size: 11px;
+        font-size: 9.5px;
         font-weight: 600;
+        letter-spacing: 0;
     }
 
     .nav-dropdown-btn {
-        font-size: 11.5px;
-        padding: 5px 9px;
-        gap: 4px;
+        height: 24px;
+        font-size: 10px;
+        padding: 0 7px;
+        border-radius: 5px;
+        gap: 3px;
+    }
+
+    .nav-dropdown-btn .chevron-icon {
+        width: 8px;
+        height: 4px;
+    }
+
+    /* 🌟 2. Compact Horizontal Rail (32px high, sits flush under 36px top-nav) */
+    .left-tool-rail {
+        top: 36px;
+        height: 32px;
+        padding: 3px 8px;
+        gap: 6px;
+    }
+
+    .left-tool-rail .basemap-toggle-btn {
+        width: 26px;
+        height: 24px;
+    }
+
+    .left-tool-rail .basemap-toggle-btn svg,
+    .left-tool-rail .draw-rail-btn svg,
+    .left-tool-rail .movie-rail-btn svg {
+        width: 12px;
+        height: 12px;
+    }
+
+    .left-tool-rail .theme-toggle-pill {
+        width: 26px;
+        height: 24px;
+        padding: 0;
+    }
+
+    .left-tool-rail .theme-toggle-pill .sun-icon,
+    .left-tool-rail .theme-toggle-pill .moon-icon {
+        width: 12px;
+        height: 12px;
+    }
+
+    .left-tool-rail .unit-toggle-pill {
+        width: 58px;
+        height: 22px;
+    }
+
+    .left-tool-rail .unit-option {
+        font-size: 8px;
+    }
+
+    .sub-nav-bar {
+        top: 36px;
+        padding: 5px 8px;
+    }
+
+    .model-cat-pill,
+    .param-cat-pill,
+    .model-select-btn {
+        font-size: 11px;
+        padding: 3px 10px;
+        height: 24px;
     }
 
     #status-toast {
-        top: 102px;
+        top: 74px;
+        font-size: 11px;
+        padding: 5px 12px;
     }
 
+    /* 🌟 3. Scaled-Down Bottom Timeline (50px high) */
     #timeline-container {
-        height: 72px;
+        height: 50px;
+        padding: 4px 8px;
+        gap: 4px;
         justify-content: center;
     }
 
+    .timeline-controls {
+        gap: 5px;
+    }
+
+    .ctrl-btn,
+    .gif-btn,
+    .run-toggle-btn {
+        height: 22px;
+        padding: 0 6px;
+        font-size: 9.5px;
+        border-radius: 5px;
+        gap: 4px;
+    }
+
+    .ctrl-btn svg,
+    .play-btn svg {
+        width: 10px;
+        height: 10px;
+    }
+
+    .play-btn {
+        padding: 0 8px;
+    }
+
+    .view-toggle-btn {
+        height: 22px;
+        padding: 0 6px;
+    }
+
+    .timeline-slider-wrapper {
+        gap: 6px;
+    }
+
+    #timeline-slider {
+        height: 2.5px;
+    }
+
+    #timeline-slider::-webkit-slider-thumb {
+        width: 9px;
+        height: 9px;
+    }
+
+    #timeline-slider::-moz-range-thumb {
+        width: 9px;
+        height: 9px;
+    }
+
+    #time-label {
+        font-size: 9.5px;
+        padding: 1px 5px;
+        min-width: 32px;
+        border-radius: 4px;
+    }
+
+    /* 🌟 4. Scaled-Down Legend Bar (Flush atop 50px timeline) */
     .legend-dock-wrap {
         top: auto;
-        bottom: 72px;
+        bottom: 50px;
         left: 0;
         right: 0;
         width: 100%;
         height: auto;
         min-height: 0;
-        padding: 8px 12px;
+        padding: 5px 8px;
         flex-direction: column;
         align-items: stretch;
-        gap: 6px;
+        gap: 4px;
     }
 
     .legend-sec-colorbar {
@@ -5405,22 +5526,51 @@ body.light-mode .legend-edit-pencil-btn:hover {
         min-width: 0;
     }
 
+    .legend-colorbar-canvas {
+        height: 8px !important;
+    }
+
+    .legend-colorbar-labels {
+        height: 10px;
+        margin-top: 1px;
+    }
+
+    .legend-tick-label {
+        font-size: 8px;
+    }
+
+    .legend-ptype-label {
+        font-size: 8px;
+    }
+
+    .legend-ptype-bar {
+        height: 6px;
+    }
+
     .legend-meta-col {
-        padding-right: 34px;
-        gap: 3px;
+        padding-right: 28px;
+        gap: 2px;
     }
 
     .legend-sec-header .legend-section-content {
-        font-size: 12px;
+        font-size: 10.5px;
     }
 
     .legend-sec-time .legend-section-content {
-        font-size: 10px;
+        font-size: 8.5px;
+        padding: 0 4px;
     }
 
     .legend-dock-wrap .legend-edit-pencil-btn {
-        right: 8px;
-        bottom: 8px;
+        right: 6px;
+        bottom: 6px;
+        width: 20px;
+        height: 20px;
+    }
+
+    .legend-dock-wrap .legend-edit-pencil-btn svg {
+        width: 10px;
+        height: 10px;
     }
 }
 
