@@ -5976,7 +5976,7 @@ body.light-mode .mv-top-btn:hover {
 .mv-workspace-grid {
     flex: 1;
     display: grid;
-    grid-template-columns: 1fr 290px;
+    grid-template-columns: 1fr 355px;
     min-height: 0;
 }
 
@@ -6386,13 +6386,15 @@ body.light-mode .mv-form-label {
     font-weight: 600;
 }
 
-.mv-text-input {
+.mv-text-input,
+.mv-select {
     flex: 1;
     min-width: 0;
 }
 
 .mv-num-input {
-    width: 44px;
+    width: 48px;
+    flex-shrink: 0;
 }
 
 body.light-mode .mv-text-input,
@@ -6488,6 +6490,44 @@ body.light-mode .mv-secondary-btn {
     background: #f8fafc;
     border-color: #cbd5e1;
     color: #1e293b;
+}
+
+.mv-update-scene-btn {
+    width: 100%;
+    height: 30px;
+    margin-top: 2px;
+    padding: 0 10px;
+    background: rgba(37, 99, 235, 0.16);
+    border: 1px solid #3b82f6;
+    border-radius: 7px;
+    color: #93c5fd;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mv-update-scene-btn:hover {
+    background: #2563eb;
+    border-color: #60a5fa;
+    color: #ffffff;
+}
+
+body.light-mode .mv-update-scene-btn {
+    background: rgba(37, 99, 235, 0.08);
+    border-color: #2563eb;
+    color: #2563eb;
+}
+
+body.light-mode .mv-update-scene-btn:hover {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: #ffffff;
 }
 
 /* Drawings Tab List */
