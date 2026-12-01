@@ -1189,7 +1189,7 @@ function renderInspector() {
                         <select id="mv-fc-from" class="mv-select">${steps.map((s) => `<option value="${s.index}" ${s.index === scene.fromStepIndex ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
                         <span class="mv-arrow-sep">→</span>
                         <select id="mv-fc-to" class="mv-select">${steps.map((s) => `<option value="${s.index}" ${s.index === scene.toStepIndex ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
-                        <input id="mv-fc-fps" class="mv-num-input" type="number" min="1" max="15" value="${scene.forecastFps || 4}" title="Frames per second" />
+                        <input id="mv-fc-fps" class="mv-num-input" type="number" min="1" max="120" value="${scene.forecastFps || 4}" title="Frames per second" />
                         <span class="mv-unit-mini">fps</span>
                     </div>
                 ` : ''}
@@ -1218,7 +1218,12 @@ function renderInspector() {
                 </div>
             </div>
 
-            <button type="button" id="btn-mv-update-scene" class="mv-secondary-btn">Update from current map</button>
+            <button type="button" id="btn-mv-update-scene" class="mv-update-scene-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                </svg>
+                <span>Update from current map</span>
+            </button>
         `;
 
         bodyHost.querySelector('#mv-scene-name')?.addEventListener('input', (e) => {
@@ -1248,7 +1253,7 @@ function renderInspector() {
         });
         bodyHost.querySelector('#mv-fc-fps')?.addEventListener('input', (e) => {
             const v = parseInt(e.target.value, 10);
-            if (v >= 1 && v <= 15) scene.forecastFps = v;
+            if (v >= 1 && v <= 120) scene.forecastFps = v;
         });
         bodyHost.querySelectorAll('[data-cam]').forEach((b) => {
             b.addEventListener('click', () => {
@@ -1647,7 +1652,12 @@ export function initMovieEditor(map) {
     });
 
     window.addEventListener('keydown', (e) => {
-        if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+        if (
+            e.target?.tagName === 'INPUT' ||
+            e.target?.tagName === 'TEXTAREA' ||
+            e.target?.tagName === 'SELECT' ||
+            e.target?.isContentEditable
+        ) return;
 
         // Presentation Mode shortcuts
         if (isPresenting()) {
@@ -1683,6 +1693,17 @@ export function initMovieEditor(map) {
                 e.preventDefault();
                 e.stopPropagation();
                 advanceMovieIfWaiting();
+            }
+        }
+
+        // Delete / Backspace removes the currently selected scene
+        if ((e.key === 'Delete' || e.key === 'Backspace') && isOpen && !isPresenting() && !camEditorOpen && !e.defaultPrevented) {
+            if (document.body.classList.contains('legend-editor-open')) return;
+            const selItem = getSelectedMovieItem();
+            const selScene = getSelectedScene();
+            if (selItem?.kind === 'scene' && selScene) {
+                e.preventDefault();
+                deleteScene(selScene.id);
             }
         }
     });
