@@ -15,6 +15,7 @@ let scene, camera, renderer, polarGroup, polarMesh, material, paletteTex;
 let frzrPaletteTex, sleetPaletteTex, snowPaletteTex;
 let oceanMesh = null, landMesh = null, lakesMesh = null;
 let polarChunkTextures = {};
+let polarTextureLru = [];
 let isPolarActive = false;
 let polarAnimationId = null;
 
@@ -1198,10 +1199,28 @@ export function updatePolarFrame(frameState) {
     const fIdx = frameState.frameIndex !== undefined ? frameState.frameIndex : (frameState.col || 0);
     const frameKey = `${cIdx}_${fIdx}`;
     const source = frameState.chunkImg;
+    const chunkVolume = stateManager.loadedChunkBitmaps?.[cIdx];
+    const texW = source.width || chunkVolume?.width || stateManager.manifest?.frame_width || 1440;
+    const texH = source.height || chunkVolume?.height || stateManager.manifest?.frame_height || 721;
 
     if (!polarChunkTextures[frameKey]) {
         let texture;
-        if (source.data && source.width && source.height) {
+        if (source instanceof Uint8Array) {
+            const ptypeBytes = chunkVolume?.hasPtype ? chunkVolume.ptypeFrames?.[fIdx] : null;
+            if (ptypeBytes) {
+                const n = texW * texH;
+                const rgba = new Uint8Array(n * 4);
+                for (let i = 0; i < n; i++) {
+                    rgba[i * 4] = source[i];
+                    rgba[i * 4 + 1] = ptypeBytes[i];
+                    rgba[i * 4 + 3] = 255;
+                }
+                texture = new THREE.DataTexture(rgba, texW, texH, THREE.RGBAFormat, THREE.UnsignedByteType);
+            } else {
+                texture = new THREE.DataTexture(source, texW, texH, THREE.LuminanceFormat, THREE.UnsignedByteType);
+            }
+            texture.needsUpdate = true;
+        } else if (source.data && source.width && source.height) {
             texture = new THREE.DataTexture(
                 source.data,
                 source.width,
@@ -1218,6 +1237,20 @@ export function updatePolarFrame(frameState) {
         polarChunkTextures[frameKey] = texture;
     }
 
+    const lruIdx = polarTextureLru.indexOf(frameKey);
+    if (lruIdx !== -1) polarTextureLru.splice(lruIdx, 1);
+    polarTextureLru.push(frameKey);
+
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const maxPolarTex = isMobile ? 8 : 32;
+    while (polarTextureLru.length > maxPolarTex) {
+        const oldestKey = polarTextureLru.shift();
+        if (oldestKey !== frameKey && polarChunkTextures[oldestKey]) {
+            polarChunkTextures[oldestKey].dispose();
+            delete polarChunkTextures[oldestKey];
+        }
+    }
+
     material.uniforms.u_dataTexture.value = polarChunkTextures[frameKey];
     const chunkManifest = stateManager.manifest?.chunks?.[cIdx];
     material.uniforms.u_hasPtype.value = (
@@ -1226,11 +1259,8 @@ export function updatePolarFrame(frameState) {
     ) ? 1 : 0;
     material.uniforms.u_uvOffset.value.set(frameState.uvOffset[0], frameState.uvOffset[1]);
     material.uniforms.u_uvScale.value.set(frameState.uvScale[0], frameState.uvScale[1]);
-    
-    if (source.width && source.height) {
-        material.uniforms.u_texResolution.value.set(source.width, source.height);
-    }
-    
+    material.uniforms.u_texResolution.value.set(texW, texH);
+
     material.needsUpdate = true;
 }
 
@@ -1241,8 +1271,8 @@ export function clearPolarTextures() {
         }
     }
     polarChunkTextures = {};
+    polarTextureLru = [];
 }
-
 export function showPolarMap() {
     const container = document.getElementById('polar-container');
     const globeContainer = document.getElementById('globe-container');
