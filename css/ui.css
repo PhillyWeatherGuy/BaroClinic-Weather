@@ -7717,8 +7717,59 @@ body.movie-presenting .legend-dock-wrap {
     left: 0 !important;
     right: 0 !important;
     top: 0 !important;
-    width: auto !important;
-    padding: 6px 18px !important;
+    bottom: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 8px 12px !important;
+    box-sizing: border-box !important;
+    background: rgba(19, 23, 34, 0.95) !important;
+    backdrop-filter: blur(10px);
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+    z-index: 9999 !important;
+}
+
+body.light-mode.movie-presenting .legend-dock-wrap {
+    background: rgba(255, 255, 255, 0.95) !important;
+}
+
+@media (max-width: 1023px) {
+    body.movie-presenting #map,
+    body.movie-presenting #globe-container,
+    body.movie-presenting #draw-canvas,
+    body.movie-presenting #legend-canvas-root {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+    }
+
+    body.movie-presenting .legend-dock-wrap {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: auto !important;
+        width: 100% !important;
+        height: auto !important;
+        padding: 6px 10px !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 4px !important;
+    }
+
+    body.movie-presenting .legend-sec-colorbar {
+        order: -1;
+        width: 100%;
+        max-width: none;
+    }
+
+    body.movie-presenting .legend-meta-col {
+        padding-right: 0;
+        gap: 2px;
+    }
 }
 
 body.movie-exporting {
