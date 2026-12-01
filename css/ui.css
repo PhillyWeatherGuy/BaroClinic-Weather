@@ -5450,23 +5450,25 @@ body.light-mode .legend-edit-pencil-btn:hover {
         color: #2563eb !important;
     }
 
-    /* 🌟 Mobile Vertical Tool Rail (Docked on left under Row 2, matching desktop layout) */
+    /* 🌟 Row 3: Mobile Horizontal Tool Rail below Parameter Categories (64px -> 94px) */
     .left-tool-rail {
         top: 64px;
-        bottom: 50px;
+        bottom: auto;
         left: 0;
-        right: auto;
-        width: 32px;
-        height: auto;
-        flex-direction: column;
-        padding: 6px 3px;
+        right: 0;
+        width: 100%;
+        height: 30px;
+        flex-direction: row;
+        align-items: center;
+        padding: 3px 8px;
         gap: 6px;
-        border-right: 1px solid rgba(255, 255, 255, 0.16);
-        border-bottom: none;
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14);
     }
 
     body.light-mode .left-tool-rail {
-        border-right-color: #cbd5e1;
+        border-right: none;
+        border-bottom-color: #cbd5e1;
     }
 
     .left-tool-rail .basemap-toggle-btn {
@@ -5494,28 +5496,57 @@ body.light-mode .legend-edit-pencil-btn:hover {
     }
 
     .left-tool-rail .unit-toggle-pill {
-        width: 26px;
-        height: 38px;
+        width: 58px;
+        height: 22px;
         padding: 2px;
     }
 
     .left-tool-rail .unit-toggle-track {
-        grid-template-columns: 1fr;
-        grid-template-rows: 1fr 1fr;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr;
     }
 
     .left-tool-rail .unit-thumb {
-        inset: 0 0 auto 0;
-        width: 100%;
-        height: 50%;
+        inset: 0 auto 0 0;
+        width: 50%;
+        height: 100%;
     }
 
     .left-tool-rail .unit-toggle-pill.metric-mode .unit-thumb {
-        transform: translateY(100%);
+        transform: translateX(100%);
     }
 
     .left-tool-rail .unit-option {
-        font-size: 7.5px;
+        font-size: 8px;
+    }
+
+    /* 🌟 Hide duplicate category pills in popdown sub-bar so only parameters show */
+    #param-category-bar .category-scroll-container {
+        display: none !important;
+    }
+
+    #param-category-bar #param-list-container {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: none;
+    }
+
+    /* 🌟 Enable horizontal touch swipe scrolling for parameter options */
+    .model-list-scroll-container,
+    #param-list-container,
+    #model-list-container {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        white-space: nowrap !important;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+        scrollbar-width: none;
+    }
+
+    .model-list-scroll-container::-webkit-scrollbar,
+    #param-list-container::-webkit-scrollbar,
+    #model-list-container::-webkit-scrollbar {
+        display: none;
     }
 
     /* Parameter & Model Selection Sub-bars */
@@ -5525,10 +5556,12 @@ body.light-mode .legend-edit-pencil-btn:hover {
 
     #model-category-bar {
         top: 36px;
+        z-index: 35;
     }
 
     #param-category-bar {
         top: 64px;
+        z-index: 35;
     }
 
     .model-cat-pill,
@@ -5537,10 +5570,11 @@ body.light-mode .legend-edit-pencil-btn:hover {
         font-size: 10.5px;
         padding: 2px 8px;
         height: 22px;
+        flex-shrink: 0;
     }
 
     #status-toast {
-        top: 98px;
+        top: 100px;
         font-size: 11px;
         padding: 5px 12px;
     }
