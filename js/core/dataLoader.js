@@ -414,6 +414,7 @@ export async function loadChunkBitmap(chunkIndex, currentGen = null) {
                 stateManager.loadedChunkBitmaps[chunkIndex] = volumeObj;
                 return volumeObj;
             }
+            const outFrames = [];
             for (let f = 0; f < numFrames; f++) {
                 const stepVal = (chunk.forecast_steps || [])[f];
                 if (mobileStepInterval > 1 && stepVal !== undefined && (stepVal % mobileStepInterval !== 0)) {
