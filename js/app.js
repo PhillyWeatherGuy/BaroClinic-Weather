@@ -95,6 +95,8 @@ const map = new maplibregl.Map({
     style: './config/style_default.json',
     center: [-96.5, 38.5], 
     zoom: isMobileViewport ? 3.2 : 3.8,
+    pixelRatio: isMobileViewport ? Math.min(window.devicePixelRatio || 1, 1.75) : (window.devicePixelRatio || 1),
+    maxTileCacheSize: isMobileViewport ? 24 : null,
     keyboard: false,
     preserveDrawingBuffer: true
 });
@@ -202,6 +204,7 @@ function initBasemapMap() {
         syncBasemapMapCamera();
         isBasemapCaptured = false;
         initLinesMap();
+        if (isDrawingEnsemble) queueEnsembleRender();
     });
 }
 
@@ -276,6 +279,37 @@ function initWeatherMap() {
         weatherMapReady = true;
         syncWeatherMapCamera();
     });
+}
+
+function destroyEnsembleMaps() {
+    if (linesMap) {
+        try { linesMap.remove(); } catch (e) {}
+        linesMap = null;
+        linesMapReady = false;
+    }
+    if (linesContainer) {
+        linesContainer.remove();
+        linesContainer = null;
+    }
+    if (basemapMap) {
+        try { basemapMap.remove(); } catch (e) {}
+        basemapMap = null;
+        basemapMapReady = false;
+    }
+    const bmEl = document.getElementById('basemap-render-map');
+    if (bmEl) bmEl.remove();
+    if (weatherMap) {
+        try { weatherMap.remove(); } catch (e) {}
+        weatherMap = null;
+        weatherMapReady = false;
+    }
+    if (weatherMapContainer) {
+        weatherMapContainer.remove();
+        weatherMapContainer = null;
+    }
+    isBasemapCaptured = false;
+    staticBasemapCanvas = null;
+    staticOverlayCanvas = null;
 }
 
 function addEnsembleLayerToWeatherMap(layer) {
@@ -790,6 +824,9 @@ function unloadActiveViewer() {
     }
     if (weatherMap && weatherMapReady && weatherMap.getLayer('weather-gpu-shader')) {
         weatherMap.removeLayer('weather-gpu-shader');
+    }
+    if (!isEnsembleRangeModel()) {
+        destroyEnsembleMaps();
     }
     if (map.getLayer('radar-gpu-shader')) {
         map.removeLayer('radar-gpu-shader');
@@ -1326,9 +1363,14 @@ export function initLayer(shaderType = null) {
     const chosenShader = shaderType || stateManager.activeShader || 'scalar';
 
     if (isEnsembleRangeModel()) {
-        initWeatherMap();
+        initAtmosphereHaloCanvas();
         customShaderLayer = createEnsembleShaderLayer(weatherMap);
         customShaderLayer.gridOnly = true; // never draw a full-screen copy on the hidden map
+    } else {
+        destroyEnsembleMaps();
+    }
+    if (isEnsembleRangeModel()) {
+        // Handled above
     } else if (stateManager.activeModel === 'hrrr' || stateManager.activeModel === 'rrfs') {
         customShaderLayer = createHrrrShaderLayer(map);
     } else if (chosenShader === 'precipType') {
@@ -1831,10 +1873,7 @@ map.on('style.load', () => {
 });
 
 map.on('move', () => {
-    if (!isDrawingEnsemble) {
-        syncBasemapMapCamera();
-        return;
-    }
+    if (!isDrawingEnsemble) return;
     isBasemapCaptured = false;
     queueEnsembleRender();
 });
