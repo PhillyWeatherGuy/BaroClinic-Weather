@@ -385,8 +385,35 @@ export async function loadChunkBitmap(chunkIndex, currentGen = null) {
                 return volumeObj;
             }
 
-            // Desktop Single-Member Volume Path (full upscale_2x + ImageBitmap quality)
-            const outFrames = [];
+            // Mobile Single-Member Path: zero-copy raw Uint8Array views (avoids ImageBitmap + 2x upscale RAM explosion)
+            if (isMobile) {
+                const frames = [];
+                const ptypeFrames = ptypeBytes ? [] : null;
+                for (let f = 0; f < numFrames; f++) {
+                    const stepVal = (chunk.forecast_steps || [])[f];
+                    if (mobileStepInterval > 1 && stepVal !== undefined && (stepVal % mobileStepInterval !== 0)) {
+                        frames.push(null);
+                        if (ptypeFrames) ptypeFrames.push(null);
+                        continue;
+                    }
+                    const srcStart = f * frameSize;
+                    frames.push(rawData.subarray(srcStart, srcStart + frameSize));
+                    if (ptypeFrames) {
+                        ptypeFrames.push(ptypeBytes.subarray(srcStart, srcStart + frameSize));
+                    }
+                }
+                const volumeObj = {
+                    frames,
+                    ptypeFrames,
+                    width: frameW,
+                    height: frameH,
+                    isVolume: true,
+                    isRaw: true,
+                    hasPtype: Boolean(ptypeBytes)
+                };
+                stateManager.loadedChunkBitmaps[chunkIndex] = volumeObj;
+                return volumeObj;
+            }
             for (let f = 0; f < numFrames; f++) {
                 const stepVal = (chunk.forecast_steps || [])[f];
                 if (mobileStepInterval > 1 && stepVal !== undefined && (stepVal % mobileStepInterval !== 0)) {
