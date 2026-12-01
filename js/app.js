@@ -1654,7 +1654,7 @@ export async function switchAppMode(targetMode) {
 
     const desktopCats = document.getElementById('desktop-param-categories');
     if (desktopCats) {
-        desktopCats.style.display = (targetMode === 'modelViewer' && window.innerWidth >= 1024) ? 'flex' : 'none';
+        desktopCats.style.display = (targetMode === 'modelViewer') ? 'flex' : 'none';
     }
 
     if (targetMode === 'satellite' || targetMode === 'tropics') {
@@ -1669,7 +1669,7 @@ export async function switchAppMode(targetMode) {
 
     if (modelBtn) modelBtn.style.display = '';
     if (paramBtn) {
-        paramBtn.style.display = (targetMode === 'modelViewer' && window.innerWidth >= 1024) ? 'none' : '';
+        paramBtn.style.display = (targetMode === 'modelViewer') ? 'none' : '';
     }
     hideComingSoonScreen();
 
