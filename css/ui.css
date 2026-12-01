@@ -5579,6 +5579,173 @@ body.light-mode .legend-edit-pencil-btn:hover {
         padding: 5px 12px;
     }
 
+    /* 🌟 5. Mobile Movie Studio (Clean Stacked Layout) */
+    body.movie-mode-open #timeline-container {
+        bottom: 280px;
+    }
+
+    .movie-editor-panel {
+        height: 280px;
+    }
+
+    .mv-top-row {
+        padding: 5px 8px;
+        gap: 6px;
+        overflow-x: auto;
+        white-space: nowrap;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .mv-top-row::-webkit-scrollbar {
+        display: none;
+    }
+
+    .mv-top-left,
+    .mv-top-right {
+        gap: 5px;
+        flex-shrink: 0;
+    }
+
+    .mv-brand {
+        font-size: 11.5px;
+    }
+
+    .mv-top-btn,
+    .mv-present-btn {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 10.5px;
+        gap: 4px;
+        flex-shrink: 0;
+    }
+
+    .mv-timer-readout {
+        font-size: 10px;
+    }
+
+    /* Stack Timeline & Inspector Vertically on Mobile */
+    .mv-workspace-grid {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .mv-timeline-col {
+        border-right: none;
+        border-bottom: 1px solid #232b3c;
+        padding: 6px 8px;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    body.light-mode .mv-timeline-col {
+        border-bottom-color: #e2e8f0;
+    }
+
+    .mv-tb-track {
+        height: 24px;
+    }
+
+    .mv-tb-empty {
+        font-size: 10px;
+        white-space: nowrap;
+    }
+
+    .mv-cards-strip {
+        gap: 6px;
+    }
+
+    .mv-scene-card {
+        width: 110px;
+    }
+
+    .mv-card-thumb {
+        height: 56px;
+    }
+
+    .mv-card-title {
+        font-size: 10.5px;
+    }
+
+    .mv-card-sub {
+        font-size: 9px;
+    }
+
+    .mv-add-scene-card {
+        width: 80px;
+        height: 88px;
+        font-size: 10px;
+    }
+
+    .mv-inspector-col {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    .mv-inspector-tabs {
+        height: 28px;
+        padding: 0 8px;
+        gap: 4px;
+    }
+
+    .mv-tab-btn {
+        height: 28px;
+        font-size: 11px;
+        padding: 0 4px;
+    }
+
+    .mv-inspector-body {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+
+    .mv-form-row {
+        gap: 4px;
+    }
+
+    .mv-form-label {
+        font-size: 10.5px;
+        min-width: 48px;
+    }
+
+    .mv-text-input,
+    .mv-select,
+    .mv-num-input {
+        height: 24px;
+        font-size: 10.5px;
+        padding: 0 5px;
+    }
+
+    .mv-seg-btn {
+        height: 20px;
+        font-size: 10px;
+    }
+
+    .mv-val-readout {
+        font-size: 10.5px;
+        min-width: 28px;
+    }
+
+    .mv-form-box {
+        padding: 5px;
+        gap: 4px;
+    }
+
+    /* Fullscreen mobile portrait export */
+    body.movie-exporting.is-mobile-export #map,
+    body.movie-exporting.is-mobile-export #draw-canvas,
+    body.movie-exporting.is-mobile-export #legend-canvas-root {
+        width: 1080px !important;
+        height: 1920px !important;
+    }
+
+    body.movie-exporting.is-mobile-export .legend-dock-wrap {
+        width: 1080px !important;
+    }
+
     /* 🌟 3. Scaled-Down Bottom Timeline (50px high) */
     #timeline-container {
         height: 50px;
