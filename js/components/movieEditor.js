@@ -781,6 +781,11 @@ function renderTopRow() {
         timerEl.textContent = `${formatTimer(getPlayheadSec())} / ${formatTimer(getMovieTotalDuration())}`;
     }
 
+    const updateBtn = panelEl?.querySelector('#btn-mv-update-scene');
+    if (updateBtn) {
+        updateBtn.disabled = !getSelectedScene();
+    }
+
     const prevBtn = panelEl?.querySelector('#btn-mv-preview');
     if (prevBtn) {
         const active = isScenePreviewing();
@@ -1217,13 +1222,6 @@ function renderInspector() {
                     <button type="button" class="mv-seg-btn ${scene.whenDone === 'wait' ? 'active' : ''}" data-done="wait">Wait for Space</button>
                 </div>
             </div>
-
-            <button type="button" id="btn-mv-update-scene" class="mv-update-scene-btn">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-                </svg>
-                <span>Update from current map</span>
-            </button>
         `;
 
         bodyHost.querySelector('#mv-scene-name')?.addEventListener('input', (e) => {
@@ -1270,9 +1268,6 @@ function renderInspector() {
         });
         bodyHost.querySelectorAll('[data-done]').forEach((b) => {
             b.addEventListener('click', () => updateSceneProp(scene.id, { whenDone: b.dataset.done }));
-        });
-        bodyHost.querySelector('#btn-mv-update-scene')?.addEventListener('click', () => {
-            updateSceneFromCurrentMap(scene.id);
         });
 
     } else if (activeTab === 'drawings') {
@@ -1494,6 +1489,12 @@ export function initMovieEditor(map) {
                 <span id="movie-timer-readout" class="mv-timer-readout">0:00.0 / 0:00.0</span>
             </div>
             <div class="mv-top-right">
+                <button type="button" id="btn-mv-update-scene" class="mv-top-btn mv-update-top-btn" title="Update selected scene to match current map view">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                    </svg>
+                    <span>Update from current map</span>
+                </button>
                 <button type="button" id="btn-mv-save-scene" class="mv-top-btn">+ Save view as new scene</button>
                 <button type="button" id="btn-mv-export-mp4" class="mv-top-btn" title="Export as 1080p MP4 Video">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1524,6 +1525,11 @@ export function initMovieEditor(map) {
         <div id="mv-cam-editor-host" class="mv-cam-editor-host" style="display: none;"></div>
     `;
     document.body.appendChild(panelEl);
+
+    panelEl.querySelector('#btn-mv-update-scene')?.addEventListener('click', () => {
+        const scene = getSelectedScene();
+        if (scene) updateSceneFromCurrentMap(scene.id);
+    });
 
     panelEl.querySelector('#btn-mv-save-scene')?.addEventListener('click', () => {
         saveCurrentViewAsNewScene();
