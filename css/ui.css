@@ -7817,6 +7817,10 @@ body.movie-exporting .legend-dock-wrap {
     padding: 6px 18px !important;
 }
 
+body.movie-exporting.is-mobile-export .legend-dock-wrap {
+    width: 1080px !important;
+}
+
 body.movie-exporting .movie-export-modal {
     background: rgba(2, 6, 18, 0.94);
 }
