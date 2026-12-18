@@ -30,7 +30,7 @@ import {
     getHighlightShadowCanvasElement,
     redrawHighlightShadow
 } from '../layers/highlightOverlay.js';
-import { setBasemapLabelsVisibility, updateCityPositions } from '../layers/cityOverlay.js';
+import { setBasemapLabelsVisibility, updateCityPositions, initCityOverlay } from '../layers/cityOverlay.js';
 import { stageContourAsset, injectStagedContourAsset, flushVectorContours } from '../layers/vectorContours.js';
 import {
     syncTimelineWithManifest,
@@ -46,8 +46,16 @@ import {
     renderFrame,
     getShaderLayer,
     applyBasemapOverrides,
-    updateBasemapStyle
+    updateBasemapStyle,
+    switchAppMode
 } from '../app.js';
+import {
+    getRadarSnapshot,
+    loadRadarSnapshot,
+    setRadarFrame,
+    destroyRadarMode
+} from '../components/radarUI.js';
+import { radarState } from './radarLoader.js';
 
 let mapRef = null;
 let scenes = [];
@@ -180,10 +188,16 @@ export function captureCurrentThumbnail() {
 
 export function captureSceneSnapshot(existingScene = null) {
     const c = mapRef ? mapRef.getCenter() : { lng: -96.5, lat: 38.5 };
+    const isRadar = stateManager.activeMode === 'radar';
+    const radarSnap = isRadar ? getRadarSnapshot() : null;
     const steps = stateManager.globalSteps || [];
-    const curIdx = Math.max(0, Math.min(steps.length - 1, stateManager.currentStepIndex || 0));
+    const curIdx = isRadar
+        ? (radarSnap?.activeFrameIndex ?? 0)
+        : Math.max(0, Math.min(steps.length - 1, stateManager.currentStepIndex || 0));
     const curStepVal = steps[curIdx]?.step ?? 0;
-    const defaultToIdx = Math.min(Math.max(0, steps.length - 1), curIdx + 8);
+    const defaultToIdx = isRadar
+        ? Math.max(0, (radarSnap?.totalFrames || 12) - 1)
+        : Math.min(Math.max(0, steps.length - 1), curIdx + 8);
 
     const base = {
         id: existingScene?.id || `scene_${++sceneCounter}`,
@@ -200,9 +214,12 @@ export function captureSceneSnapshot(existingScene = null) {
         currentDate: stateManager.currentDate || null,
         currentCycle: stateManager.currentCycle || null,
 
+        radarSnapshot: radarSnap,
         stepIndex: curIdx,
-        stepLabel: formatStepLabel(curStepVal),
-        availableSteps: steps.map((s, i) => ({ index: i, label: formatStepLabel(s.step), chunkIndex: s.chunkIndex })),
+        stepLabel: isRadar ? (radarState.frames?.[curIdx]?.label || `Frame ${curIdx + 1}`) : formatStepLabel(curStepVal),
+        availableSteps: isRadar
+            ? (radarState.frames || []).map((f, i) => ({ index: i, label: f.label || `Frame ${i + 1}` }))
+            : steps.map((s, i) => ({ index: i, label: formatStepLabel(s.step), chunkIndex: s.chunkIndex })),
         forecastPlay: existingScene?.forecastPlay ?? false,
         fromStepIndex: existingScene ? existingScene.fromStepIndex : curIdx,
         toStepIndex: existingScene ? existingScene.toStepIndex : defaultToIdx,
@@ -404,7 +421,7 @@ function getNeededStepIndices(scene) {
 }
 
 function stageNextSceneInBackground(nextScene) {
-    if (!nextScene) {
+    if (!nextScene || nextScene.mode === 'radar') {
         clearStagedNext();
         return;
     }
@@ -461,6 +478,12 @@ function stageNextSceneInBackground(nextScene) {
 
 function scenesDifferVisually(a, b) {
     if (!a || !b) return false;
+    if (a.mode !== b.mode) return true;
+    if (a.mode === 'radar') {
+        const ra = a.radarSnapshot || {};
+        const rb = b.radarSnapshot || {};
+        if (ra.viewType !== rb.viewType || ra.stationId !== rb.stationId || ra.product !== rb.product) return true;
+    }
     if (a.view !== b.view) return true;
     if (a.model !== b.model || a.param !== b.param || (a.activeModelRun || null) !== (b.activeModelRun || null)) return true;
     if (a.basemapPreset !== b.basemapPreset || a.theme !== b.theme) return true;
@@ -546,14 +569,43 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
             mapRef.jumpTo(scene.camera);
         }
 
-        // 4. Model / Run / Parameter (uses Pre-Staged Next Scene cache when available = <5ms!)
-        const sameManifest =
-            stateManager.activeModel === scene.model &&
-            stateManager.activeParam === scene.param &&
-            (stateManager.activeModelRun || null) === (scene.activeModelRun || null) &&
-            stateManager.manifest;
+        // 4. Mode & Data Restore (Supports Model <-> Radar Composite / Local transitions!)
+        const targetMode = scene.mode || 'modelViewer';
+        if (stateManager.activeMode !== targetMode) {
+            if (targetMode === 'radar') {
+                await switchAppMode('radar');
+                if (!opts.skipCamera && mapRef && scene.camera) {
+                    mapRef.jumpTo(scene.camera);
+                }
+            } else {
+                destroyRadarMode(mapRef);
+                stateManager.activeMode = 'modelViewer';
+                document.querySelectorAll('.mode-nav-btn').forEach((b) => {
+                    b.classList.toggle('active', b.dataset.mode === 'modelViewer');
+                });
+                const radarTools = document.getElementById('radar-tools-container');
+                if (radarTools) radarTools.style.display = 'none';
+                const desktopCats = document.getElementById('desktop-param-categories');
+                if (desktopCats) desktopCats.style.display = 'flex';
+                const paramBtn = document.getElementById('btn-param-menu');
+                if (paramBtn) paramBtn.style.display = 'none';
+                try { initCityOverlay(mapRef); } catch (e) {}
+            }
+        }
 
-        if (!sameManifest) {
+        if (targetMode === 'radar') {
+            if (scene.radarSnapshot) {
+                const startFrame = scene.forecastPlay ? (scene.fromStepIndex ?? scene.stepIndex ?? 0) : (scene.stepIndex ?? 0);
+                await loadRadarSnapshot({ ...scene.radarSnapshot, activeFrameIndex: startFrame });
+            }
+        } else {
+            const sameManifest =
+                stateManager.activeModel === scene.model &&
+                stateManager.activeParam === scene.param &&
+                (stateManager.activeModelRun || null) === (scene.activeModelRun || null) &&
+                stateManager.manifest;
+
+            if (!sameManifest) {
             const useStaged = stagedNext &&
                 stagedNext.model === scene.model &&
                 stagedNext.param === scene.param &&
@@ -621,8 +673,9 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         }
 
         setStepIndex(clampedStep);
-        await renderFrame(clampedStep);
-        updateSliderTrackAndBounds();
+            await renderFrame(clampedStep);
+            updateSliderTrackAndBounds();
+        }
 
         // 5. Highlight, Legend & Drawings (forPlayback keeps future drawings hidden until t=0!)
         if (scene.highlightSnapshot) {
@@ -1115,10 +1168,13 @@ export async function startScenePreview(scene) {
 
         applyCameraAtProgress(scene, p);
 
-        if (scene.forecastPlay && stateManager.globalSteps?.length > 0) {
-            const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
-            const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
-            const count = toIdx - fromIdx + 1;
+        if (scene.forecastPlay) {
+            const maxSteps = scene.mode === 'radar'
+                ? (radarState.frames?.length || 12)
+                : (stateManager.globalSteps?.length || 1);
+            const fromIdx = Math.max(0, Math.min(maxSteps - 1, scene.fromStepIndex ?? 0));
+            const toIdx = Math.max(fromIdx, Math.min(maxSteps - 1, scene.toStepIndex ?? fromIdx));
+            const count = Math.max(1, toIdx - fromIdx + 1);
             const fps = Math.max(1, Number(scene.forecastFps) || 4);
             const effElapsed = (rawElapsed >= dur && scene.whenDone === 'wait' && scene.forecastLoop) ? rawElapsed : clampedElapsed;
             const stepOffset = scene.forecastLoop ? (Math.floor(effElapsed * fps) % count) : Math.min(count - 1, Math.floor(effElapsed * fps));
@@ -1126,8 +1182,12 @@ export async function startScenePreview(scene) {
 
             if (targetIdx !== lastShownStep) {
                 lastShownStep = targetIdx;
-                setStepIndex(targetIdx);
-                renderFrame(targetIdx);
+                if (scene.mode === 'radar') {
+                    setRadarFrame(targetIdx, false);
+                } else {
+                    setStepIndex(targetIdx);
+                    renderFrame(targetIdx);
+                }
             }
         }
 
@@ -1346,9 +1406,14 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             }
 
             const sameData =
-                prevScene.model === scene.model &&
-                prevScene.param === scene.param &&
-                (prevScene.activeModelRun || null) === (scene.activeModelRun || null);
+                prevScene.mode === scene.mode &&
+                (scene.mode === 'radar'
+                    ? (prevScene.radarSnapshot?.viewType === scene.radarSnapshot?.viewType &&
+                       prevScene.radarSnapshot?.stationId === scene.radarSnapshot?.stationId &&
+                       prevScene.radarSnapshot?.product === scene.radarSnapshot?.product)
+                    : (prevScene.model === scene.model &&
+                       prevScene.param === scene.param &&
+                       (prevScene.activeModelRun || null) === (scene.activeModelRun || null)));
             const needsVisualCrossfade = scenesDifferVisually(prevScene, scene);
 
             const prevEndStep = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
@@ -1359,7 +1424,7 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
             const prevDur = Math.max(0.1, Number(prevScene.duration) || 6);
 
             // Preload intermediate chunks for Pan & Play when both scenes share the same model/param
-            if (tr.type === 'panplay' && sameData && stateManager.globalSteps?.length > 0) {
+            if (tr.type === 'panplay' && sameData && scene.mode !== 'radar' && stateManager.globalSteps?.length > 0) {
                 const steps = stateManager.globalSteps;
                 const lo = Math.max(0, Math.min(prevEndStep, nextStartStep));
                 const hi = Math.min(steps.length - 1, Math.max(prevEndStep, nextStartStep));
@@ -1423,12 +1488,16 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                                 pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
                             });
 
-                            if (sameData && stateManager.globalSteps?.length > 0) {
+                            if (sameData && (scene.mode === 'radar' ? radarState.frames?.length > 0 : stateManager.globalSteps?.length > 0)) {
                                 const targetStep = Math.round(prevEndStep + (nextStartStep - prevEndStep) * p);
                                 if (targetStep !== lastTrStep) {
                                     lastTrStep = targetStep;
-                                    setStepIndex(targetStep);
-                                    renderFrame(targetStep);
+                                    if (scene.mode === 'radar') {
+                                        setRadarFrame(targetStep, false);
+                                    } else {
+                                        setStepIndex(targetStep);
+                                        renderFrame(targetStep);
+                                    }
                                 }
                             }
                         } else {
@@ -1513,17 +1582,24 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
 
                 applyCameraAtProgress(scene, p);
 
-                if (scene.forecastPlay && stateManager.globalSteps?.length > 0) {
-                    const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
-                    const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
-                    const count = toIdx - fromIdx + 1;
+                if (scene.forecastPlay) {
+                    const maxSteps = scene.mode === 'radar'
+                        ? (radarState.frames?.length || 12)
+                        : (stateManager.globalSteps?.length || 1);
+                    const fromIdx = Math.max(0, Math.min(maxSteps - 1, scene.fromStepIndex ?? 0));
+                    const toIdx = Math.max(fromIdx, Math.min(maxSteps - 1, scene.toStepIndex ?? fromIdx));
+                    const count = Math.max(1, toIdx - fromIdx + 1);
                     const fps = Math.max(1, Number(scene.forecastFps) || 4);
                     const stepOffset = scene.forecastLoop ? (Math.floor(elapsed * fps) % count) : Math.min(count - 1, Math.floor(elapsed * fps));
                     const targetIdx = fromIdx + stepOffset;
                     if (targetIdx !== lastStep) {
                         lastStep = targetIdx;
-                        setStepIndex(targetIdx);
-                        renderFrame(targetIdx);
+                        if (scene.mode === 'radar') {
+                            setRadarFrame(targetIdx, false);
+                        } else {
+                            setStepIndex(targetIdx);
+                            renderFrame(targetIdx);
+                        }
                     }
                 }
 
@@ -1558,17 +1634,24 @@ async function runFullMovieLoop(startIndex = 0, hideMatteInPresent = false) {
                 previewState.spaceResumeFn = res;
                 const waitTick = (now) => {
                     if (!previewState.active || !previewState.isWaitingForSpace || aborted) return;
-                    if (scene.forecastPlay && scene.forecastLoop && stateManager.globalSteps?.length > 0) {
-                        const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, scene.fromStepIndex ?? 0));
-                        const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, scene.toStepIndex ?? fromIdx));
-                        const count = toIdx - fromIdx + 1;
+                    if (scene.forecastPlay && scene.forecastLoop) {
+                        const maxSteps = scene.mode === 'radar'
+                            ? (radarState.frames?.length || 12)
+                            : (stateManager.globalSteps?.length || 1);
+                        const fromIdx = Math.max(0, Math.min(maxSteps - 1, scene.fromStepIndex ?? 0));
+                        const toIdx = Math.max(fromIdx, Math.min(maxSteps - 1, scene.toStepIndex ?? fromIdx));
+                        const count = Math.max(1, toIdx - fromIdx + 1);
                         const fps = Math.max(1, Number(scene.forecastFps) || 4);
                         const rawElapsed = (now - scStartMs) / 1000;
                         const targetIdx = fromIdx + (Math.floor(rawElapsed * fps) % count);
                         if (targetIdx !== lastStep) {
                             lastStep = targetIdx;
-                            setStepIndex(targetIdx);
-                            renderFrame(targetIdx);
+                            if (scene.mode === 'radar') {
+                                setRadarFrame(targetIdx, false);
+                            } else {
+                                setStepIndex(targetIdx);
+                                renderFrame(targetIdx);
+                            }
                         }
                     }
                     previewState.rafId = requestAnimationFrame(waitTick);
@@ -1965,18 +2048,25 @@ export async function exportMovieToMp4({
 
                 applyCameraAtProgress(sc, p);
 
-                if (sc.forecastPlay && stateManager.globalSteps?.length > 0) {
-                    const fromIdx = Math.max(0, Math.min(stateManager.globalSteps.length - 1, sc.fromStepIndex ?? 0));
-                    const toIdx = Math.max(fromIdx, Math.min(stateManager.globalSteps.length - 1, sc.toStepIndex ?? fromIdx));
-                    const count = toIdx - fromIdx + 1;
+                if (sc.forecastPlay) {
+                    const maxSteps = sc.mode === 'radar'
+                        ? (radarState.frames?.length || 12)
+                        : (stateManager.globalSteps?.length || 1);
+                    const fromIdx = Math.max(0, Math.min(maxSteps - 1, sc.fromStepIndex ?? 0));
+                    const toIdx = Math.max(fromIdx, Math.min(maxSteps - 1, sc.toStepIndex ?? fromIdx));
+                    const count = Math.max(1, toIdx - fromIdx + 1);
                     const fpsVal = Math.max(1, Number(sc.forecastFps) || 4);
                     const stepOffset = sc.forecastLoop ? (Math.floor(elapsed * fpsVal) % count) : Math.min(count - 1, Math.floor(elapsed * fpsVal));
                     const targetIdx = fromIdx + stepOffset;
 
                     if (targetIdx !== lastShownStep) {
                         lastShownStep = targetIdx;
-                        setStepIndex(targetIdx);
-                        await renderFrame(targetIdx);
+                        if (sc.mode === 'radar') {
+                            setRadarFrame(targetIdx, false);
+                        } else {
+                            setStepIndex(targetIdx);
+                            await renderFrame(targetIdx);
+                        }
                     }
                 }
 
@@ -1990,7 +2080,15 @@ export async function exportMovieToMp4({
                 const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
                 const nextScene = scenes[seg.sceneIndex];
                 const prevScene = scenes[seg.sceneIndex - 1];
-                const sameData = prevScene.model === nextScene.model && prevScene.param === nextScene.param && (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null);
+                const sameData =
+                    prevScene.mode === nextScene.mode &&
+                    (nextScene.mode === 'radar'
+                        ? (prevScene.radarSnapshot?.viewType === nextScene.radarSnapshot?.viewType &&
+                           prevScene.radarSnapshot?.stationId === nextScene.radarSnapshot?.stationId &&
+                           prevScene.radarSnapshot?.product === nextScene.radarSnapshot?.product)
+                        : (prevScene.model === nextScene.model &&
+                           prevScene.param === nextScene.param &&
+                           (prevScene.activeModelRun || null) === (nextScene.activeModelRun || null)));
                 const needsVisualCrossfade = scenesDifferVisually(prevScene, nextScene);
 
                 if (activeTransId !== seg.sceneId) {
@@ -2031,14 +2129,18 @@ export async function exportMovieToMp4({
                             pitch: (1 - ease) * (c0.pitch || 0) + ease * (c1.pitch || 0)
                         });
 
-                        if (sameData && stateManager.globalSteps?.length > 0) {
+                        if (sameData && (nextScene.mode === 'radar' ? radarState.frames?.length > 0 : stateManager.globalSteps?.length > 0)) {
                             const pEnd = prevScene.forecastPlay ? (prevScene.toStepIndex ?? prevScene.stepIndex ?? 0) : (prevScene.stepIndex ?? 0);
                             const nStart = nextScene.forecastPlay ? (nextScene.fromStepIndex ?? nextScene.stepIndex ?? 0) : (nextScene.stepIndex ?? 0);
                             const targetStep = Math.round(pEnd + (nStart - pEnd) * p);
                             if (targetStep !== lastShownStep) {
                                 lastShownStep = targetStep;
-                                setStepIndex(targetStep);
-                                await renderFrame(targetStep);
+                                if (nextScene.mode === 'radar') {
+                                    setRadarFrame(targetStep, false);
+                                } else {
+                                    setStepIndex(targetStep);
+                                    await renderFrame(targetStep);
+                                }
                             }
                         }
                     } else {
