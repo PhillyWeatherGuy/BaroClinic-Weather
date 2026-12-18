@@ -1629,6 +1629,7 @@ async function loadInitialModelData() {
 export async function switchAppMode(targetMode) {
     stateManager.activeMode = targetMode;
     console.log(`[App] Switching app mode to: ${targetMode}`);
+    document.body.classList.toggle('radar-mode', targetMode === 'radar');
 
     syncEnsembleGrid();
 
