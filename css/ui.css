@@ -8112,3 +8112,59 @@ body.light-mode .mv-export-status-row {
 body.light-mode .mv-export-pct {
     color: #0284c7;
 }
+
+/* ==========================================
+   RADAR TOOLBAR ROW-2 ALIGNMENT & LIGHT MODE
+   ========================================== */
+@media (min-width: 1024px) {
+    #radar-tools-container {
+        top: 50px;
+        left: 16px;
+        height: 30px;
+        z-index: 32;
+        box-sizing: border-box;
+        box-shadow: none;
+    }
+}
+
+@media (max-width: 1023px) {
+    #radar-tools-container {
+        top: 39px;
+        left: 8px;
+        height: 24px;
+        padding: 1px 4px;
+        z-index: 32;
+        box-sizing: border-box;
+        box-shadow: none;
+    }
+
+    #radar-tools-container .radar-tool-btn {
+        font-size: 10.5px;
+        padding: 2px 6px;
+    }
+}
+
+body.light-mode #radar-tools-container {
+    background: #ffffff;
+    border-color: #cbd5e1;
+}
+
+body.light-mode .radar-top-dropdown {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+body.light-mode .radar-top-item {
+    color: #334155;
+}
+
+body.light-mode .radar-top-item:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+body.light-mode .radar-top-item.active {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
