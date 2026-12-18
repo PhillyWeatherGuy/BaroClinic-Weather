@@ -1568,46 +1568,6 @@ function renderColorKeyCanvas() {
    TEXT / DATA SYNC
    ========================================================================= */
 
-export function updateLegendOverlay() {
-    if (!canvasRoot) return;
-
-    const hideModes = stateManager.activeMode === 'satellite' || stateManager.activeMode === 'tropics';
-    canvasRoot.style.display = hideModes ? 'none' : '';
-    if (hideModes) return;
-
-    const modelText = document.querySelector('#btn-model-menu span')?.textContent?.trim() || 'ECMWF-IFS';
-    const paramName = stateManager.manifest?.name || stateManager.paramConfig?.name ||
-                      document.querySelector('#btn-param-menu span')?.textContent?.trim() || '2m Temperature';
-    const unitLabel = getResolvedUnitLabel();
-
-    setElementContentText('header', unitLabel ? `${modelText} • ${paramName} (${unitLabel})` : `${modelText} • ${paramName}`);
-
-    if (stateManager.activeMode === 'radar') {
-        setElementContentText('init', 'Live NEXRAD');
-    } else {
-        const runText = document.querySelector('#current-run-label')?.textContent?.trim() ||
-                        document.querySelector('#btn-model-run span')?.textContent?.trim() || '--';
-        setElementContentText('init', `Init: ${runText}`);
-    }
-
-    const stepText = document.getElementById('time-label')?.textContent?.trim() ||
-                     document.getElementById('step-readout')?.textContent?.trim() || 'F000';
-    setElementContentText('fhr', stateManager.activeMode === 'radar' ? `Frame ${stepText}` : stepText);
-
-    const rawUnit = (stateManager.manifest?.unit || stateManager.paramConfig?.unit || '').trim();
-    const norm = rawUnit.toLowerCase();
-    const paramId = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
-
-    if (rawUnit.includes('°') || norm === 'k' || norm === 'c' || norm === 'f' ||
-        norm.includes('kelvin') || norm.includes('celsius') || norm.includes('fahrenheit') ||
-        paramId === '2t' || paramId === 'd2m') {
-        return isMetric ? '°C' : '°F';
-    }
-    if (norm === 'in' || norm.includes('inch')) return isMetric ? 'mm' : 'in';
-    if (norm === 'in/hr') return isMetric ? 'mm/hr' : 'in/hr';
-    return rawUnit;
-}
-
 const RADAR_PRODUCT_TITLES = {
     N0B: 'Base Reflectivity',
     BR: 'Base Reflectivity',
@@ -1672,16 +1632,6 @@ export function updateLegendOverlay() {
     const stepText = document.getElementById('time-label')?.textContent?.trim() ||
                      document.getElementById('step-readout')?.textContent?.trim() || (isRadar ? 'LIVE' : 'F000');
     setElementContentText('fhr', stepText);
-
-    const validText = document.getElementById('app-clock')?.textContent?.trim() ||
-                      document.getElementById('header-valid-time')?.textContent?.trim() || '--';
-    setElementContentText('valid', `Valid: ${validText}`);
-
-    ['bg', 'header', 'init', 'fhr', 'valid', ...customOrder].forEach((id) => {
-        applyElementVisualStyles(id);
-    });
-    requestAnimationFrame(() => renderColorKeyCanvas());
-}
 
     const validText = document.getElementById('app-clock')?.textContent?.trim() ||
                       document.getElementById('header-valid-time')?.textContent?.trim() || '--';
