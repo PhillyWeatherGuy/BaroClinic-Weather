@@ -937,6 +937,24 @@ function renderTimeBar() {
     }
 }
 
+function getSceneRangeLabel(scene) {
+    if (!scene) return '';
+    if (scene.mode === 'radar') {
+        const snap = scene.radarSnapshot || {};
+        const tag = (snap.viewType === 'local' && snap.stationId) ? snap.stationId : 'Composite';
+        const steps = scene.availableSteps || [];
+        if (scene.forecastPlay) {
+            const fLbl = steps[scene.fromStepIndex]?.label || `Fr ${Number(scene.fromStepIndex ?? 0) + 1}`;
+            const tLbl = steps[scene.toStepIndex]?.label || `Fr ${Number(scene.toStepIndex ?? 0) + 1}`;
+            return `${tag} · ${fLbl}→${tLbl}`;
+        }
+        return `${tag} · ${scene.stepLabel || 'LIVE'}`;
+    }
+    return scene.forecastPlay
+        ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
+        : scene.stepLabel;
+}
+
 function syncDurationLive(scene) {
     renderTopRow();
     const segs = getMovieTimelineSegments();
@@ -959,10 +977,7 @@ function syncDurationLive(scene) {
     if (durValEl) durValEl.textContent = `${scene.duration}s`;
     const cardSub = panelEl?.querySelector(`.mv-scene-card[data-scene-id="${scene.id}"] .mv-card-sub`);
     if (cardSub) {
-        const rangeStr = scene.forecastPlay
-            ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
-            : scene.stepLabel;
-        cardSub.textContent = `${scene.duration}s · ${rangeStr} · ${(scene.drawings || []).length} drawn`;
+        cardSub.textContent = `${scene.duration}s · ${getSceneRangeLabel(scene)} · ${(scene.drawings || []).length} drawn`;
     }
 }
 
@@ -997,10 +1012,7 @@ function renderSceneCards() {
             const titleEl = card.querySelector('.mv-card-title');
             if (titleEl && titleEl.textContent !== scene.name) titleEl.textContent = scene.name;
 
-            const rangeStr = scene.forecastPlay
-                ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
-                : scene.stepLabel;
-            const subText = `${scene.duration}s · ${rangeStr} · ${(scene.drawings || []).length} drawn`;
+            const subText = `${scene.duration}s · ${getSceneRangeLabel(scene)} · ${(scene.drawings || []).length} drawn`;
             const subEl = card.querySelector('.mv-card-sub');
             if (subEl && subEl.textContent !== subText) subEl.textContent = subText;
 
@@ -1049,9 +1061,7 @@ function renderSceneCards() {
         }
 
         const isCardSel = sel.kind === 'scene' && sel.sceneId === scene.id;
-        const rangeStr = scene.forecastPlay
-            ? `${formatStepLabel(scene.fromStepIndex)}→${formatStepLabel(scene.toStepIndex)}`
-            : scene.stepLabel;
+        const rangeStr = getSceneRangeLabel(scene);
         const drawCount = (scene.drawings || []).length;
 
         html += `
@@ -1180,7 +1190,9 @@ function renderInspector() {
                 <div class="mv-form-row mv-space-between">
                     <label class="mv-check-label">
                         <input id="mv-fc-play" type="checkbox" ${scene.forecastPlay ? 'checked' : ''} />
-                        <span>Forecast: Play</span>
+                        <span>${scene.mode === 'radar'
+                            ? `Radar Loop (${scene.radarSnapshot?.viewType === 'local' && scene.radarSnapshot?.stationId ? scene.radarSnapshot.stationId : 'Composite'}): Play`
+                            : 'Forecast: Play'}</span>
                     </label>
                     ${scene.forecastPlay ? `
                         <label class="mv-check-label">

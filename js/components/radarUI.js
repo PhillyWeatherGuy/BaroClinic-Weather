@@ -1713,3 +1713,37 @@ export function destroyRadarMode(mapInstance) {
     purgeRadarMemory();
     radarMapInstance = null;
 }
+
+/**
+ * 🌟 Movie Studio Helpers for Radar Snapshot & Restore
+ */
+export function getRadarSnapshot() {
+    return {
+        viewType: activeRadarViewType, // 'composite' | 'local'
+        stationId: activeStationId,
+        stationLat: activeStationLat,
+        stationLon: activeStationLon,
+        product: stateManager.activeRadarProduct || 'N0B',
+        mode: radarState.mode || 'live',
+        archiveDate: radarState.archiveDate ? radarState.archiveDate.toISOString() : null,
+        durationHours: radarState.durationHours || 1,
+        activeFrameIndex: radarState.activeFrameIndex || 0,
+        totalFrames: radarState.frames?.length || 12
+    };
+}
+
+export async function loadRadarSnapshot(snap) {
+    if (!snap) return;
+    stateManager.activeRadarProduct = snap.product || 'N0B';
+    const dateObj = snap.archiveDate ? new Date(snap.archiveDate) : null;
+    await switchRadarTimeline(dateObj, snap.durationHours || 1);
+
+    if (snap.viewType === 'local' && snap.stationId) {
+        setRadarViewType('local');
+        await loadSingleSiteRadar(snap.stationId, snap.stationLat, snap.stationLon);
+    } else {
+        setRadarViewType('composite');
+    }
+
+    setRadarFrame(snap.activeFrameIndex || 0);
+}

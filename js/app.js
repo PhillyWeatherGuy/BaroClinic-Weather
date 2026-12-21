@@ -1629,6 +1629,7 @@ async function loadInitialModelData() {
 export async function switchAppMode(targetMode) {
     stateManager.activeMode = targetMode;
     console.log(`[App] Switching app mode to: ${targetMode}`);
+    document.body.classList.toggle('radar-mode', targetMode === 'radar');
 
     syncEnsembleGrid();
 
@@ -1875,16 +1876,19 @@ map.on('load', async () => {
     initLegendEditor();
     initMovieEditor(map);
 
-    // Keep Legend synced in Radar mode too (product changes & frame scrubbing)
-    document.getElementById('radar-product-select')?.addEventListener('change', () => updateLegendOverlay());
-    document.getElementById('radar-palette-select')?.addEventListener('change', () => updateLegendOverlay());
-    const validTimeEl = document.getElementById('header-valid-time');
-    const stepReadoutEl = document.getElementById('step-readout');
+    // Keep Legend synced in Radar mode (Composite/Local, product changes, archive runs & frame scrubbing)
+    let radarLegendRaf = null;
     const legendDomObserver = new MutationObserver(() => {
-        if (stateManager.activeMode === 'radar') updateLegendOverlay();
+        if (stateManager.activeMode !== 'radar' || radarLegendRaf) return;
+        radarLegendRaf = requestAnimationFrame(() => {
+            radarLegendRaf = null;
+            updateLegendOverlay();
+        });
     });
-    if (validTimeEl) legendDomObserver.observe(validTimeEl, { childList: true, characterData: true, subtree: true });
-    if (stepReadoutEl) legendDomObserver.observe(stepReadoutEl, { childList: true, characterData: true, subtree: true });
+    ['app-clock', 'time-label', 'current-run-label', 'btn-model-menu', 'btn-param-menu'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) legendDomObserver.observe(el, { childList: true, characterData: true, subtree: true });
+    });
 
     initBasemapMap();
     initWeatherMap();

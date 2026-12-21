@@ -8112,3 +8112,77 @@ body.light-mode .mv-export-status-row {
 body.light-mode .mv-export-pct {
     color: #0284c7;
 }
+
+/* ==========================================
+   RADAR LAYOUT, Z-INDEX & LIGHT MODE
+   ========================================== */
+#top-nav {
+    z-index: 35;
+}
+
+@media (min-width: 1024px) {
+    body.radar-mode:not(.movie-presenting) .legend-dock-wrap {
+        top: 46px;
+    }
+
+    body.radar-mode:not(.movie-presenting) .left-tool-rail {
+        top: 46px;
+    }
+
+    body.radar-mode:not(.movie-presenting) .legend-canvas-root.is-free-layout .legend-edit-pencil-btn {
+        top: 54px;
+    }
+
+    #radar-tools-container {
+        top: 104px;
+        left: 58px;
+        height: 30px;
+        z-index: 27;
+        box-sizing: border-box;
+    }
+}
+
+@media (max-width: 1023px) {
+    body.radar-mode:not(.movie-presenting) .left-tool-rail {
+        top: 36px;
+    }
+
+    #radar-tools-container {
+        top: 72px;
+        left: 8px;
+        height: 24px;
+        padding: 1px 4px;
+        z-index: 27;
+        box-sizing: border-box;
+    }
+
+    #radar-tools-container .radar-tool-btn {
+        font-size: 10.5px;
+        padding: 2px 6px;
+    }
+}
+
+body.light-mode #radar-tools-container {
+    background: #ffffff;
+    border-color: #cbd5e1;
+}
+
+body.light-mode .radar-top-dropdown {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+body.light-mode .radar-top-item {
+    color: #334155;
+}
+
+body.light-mode .radar-top-item:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+body.light-mode .radar-top-item.active {
+    background: #eff6ff;
+    color: #1d4ed8;
+}

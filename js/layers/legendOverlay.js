@@ -1319,14 +1319,13 @@ function getActiveColorKeySpec() {
     const isMetric = stateManager.currentUnits === 'metric';
 
     if (stateManager.activeMode === 'radar') {
-        const prodSelect = document.getElementById('radar-product-select');
-        const productCode = (prodSelect?.value || stateManager.activeRadarProduct || 'BR').toUpperCase();
+        const productCode = (stateManager.activeRadarProduct || 'N0B').toUpperCase();
         const pal256 = getRadarPalette(productCode) || WXTOOLS_PALETTE_256;
 
         if (productCode === 'N0U' || productCode === 'N0G' || productCode === 'VEL' || productCode.includes('VEL')) {
             const ticks = isMetric
-                ? [-100, -70, -40, -15, 0, 15, 40, 70, 100].map(v => ({ pos: (v + 120) / 240, label: `${v}` }))
-                : [-100, -75, -50, -25, 0, 25, 50, 75, 100].map(v => ({ pos: (v + 140) / 280, label: `${v}` }));
+                ? [-180, -120, -60, 0, 60, 120, 180].map(v => ({ pos: ((v / 1.60934) + 142) / 283, label: `${v}` }))
+                : [-120, -90, -60, -30, 0, 30, 60, 90, 120].map(v => ({ pos: (v + 142) / 283, label: `${v}` }));
             return { type: 'gradient', palette: pal256.slice(2), ticks };
         }
         if (productCode === 'N0C' || productCode === 'CC' || productCode === 'RHO') {
@@ -1569,12 +1568,23 @@ function renderColorKeyCanvas() {
    TEXT / DATA SYNC
    ========================================================================= */
 
+const RADAR_PRODUCT_TITLES = {
+    N0B: 'Base Reflectivity',
+    BR: 'Base Reflectivity',
+    N0U: 'Base Velocity',
+    N0G: 'Base Velocity',
+    N0C: 'Correlation Coefficient',
+    DAA: '1-Hour Precip',
+    N3P: '3-Hour Precip',
+    DTA: 'Storm Total Precip'
+};
+
 function getResolvedUnitLabel() {
     const isMetric = stateManager.currentUnits === 'metric';
     if (stateManager.activeMode === 'radar') {
-        const prod = (document.getElementById('radar-product-select')?.value || 'BR').toUpperCase();
+        const prod = (stateManager.activeRadarProduct || 'N0B').toUpperCase();
         if (prod.includes('VEL') || prod === 'N0U' || prod === 'N0G') return isMetric ? 'km/h' : 'mph';
-        if (prod === 'N0C' || prod === 'CC') return 'ρ';
+        if (prod === 'N0C' || prod === 'CC') return 'ρHV';
         if (['DAA', 'N1P', 'OHA', 'N3P', 'DU3', 'DTA', 'DSP', 'NTP', 'STA'].includes(prod)) return isMetric ? 'mm' : 'in';
         return 'dBZ';
     }
@@ -1600,15 +1610,19 @@ export function updateLegendOverlay() {
     canvasRoot.style.display = hideModes ? 'none' : '';
     if (hideModes) return;
 
-    const modelText = document.querySelector('#btn-model-menu span')?.textContent?.trim() || 'ECMWF-IFS';
-    const paramName = stateManager.manifest?.name || stateManager.paramConfig?.name ||
-                      document.querySelector('#btn-param-menu span')?.textContent?.trim() || '2m Temperature';
+    const isRadar = stateManager.activeMode === 'radar';
+    const modelText = document.querySelector('#btn-model-menu span')?.textContent?.trim() || (isRadar ? 'NEXRAD Composite' : 'ECMWF-IFS');
+    const radarCode = (stateManager.activeRadarProduct || 'N0B').toUpperCase();
+    const paramName = isRadar
+        ? (RADAR_PRODUCT_TITLES[radarCode] || 'Base Reflectivity')
+        : (stateManager.manifest?.name || stateManager.paramConfig?.name || document.querySelector('#btn-param-menu span')?.textContent?.trim() || '2m Temperature');
     const unitLabel = getResolvedUnitLabel();
 
     setElementContentText('header', unitLabel ? `${modelText} • ${paramName} (${unitLabel})` : `${modelText} • ${paramName}`);
 
-    if (stateManager.activeMode === 'radar') {
-        setElementContentText('init', 'Live NEXRAD');
+    if (isRadar) {
+        const radarRun = document.getElementById('current-run-label')?.textContent?.trim() || 'Live NEXRAD';
+        setElementContentText('init', radarRun);
     } else {
         const runText = document.querySelector('#current-run-label')?.textContent?.trim() ||
                         document.querySelector('#btn-model-run span')?.textContent?.trim() || '--';
@@ -1616,8 +1630,8 @@ export function updateLegendOverlay() {
     }
 
     const stepText = document.getElementById('time-label')?.textContent?.trim() ||
-                     document.getElementById('step-readout')?.textContent?.trim() || 'F000';
-    setElementContentText('fhr', stateManager.activeMode === 'radar' ? `Frame ${stepText}` : stepText);
+                     document.getElementById('step-readout')?.textContent?.trim() || (isRadar ? 'LIVE' : 'F000');
+    setElementContentText('fhr', stepText);
 
     const validText = document.getElementById('app-clock')?.textContent?.trim() ||
                       document.getElementById('header-valid-time')?.textContent?.trim() || '--';

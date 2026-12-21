@@ -255,9 +255,8 @@ export async function loadChunkBitmap(chunkIndex, currentGen = null) {
         const frameSize = frameW * frameH;
         const numFrames = (chunk.forecast_steps || []).length || chunk.frame_count || 1;
 
-        const shouldUpscale = Boolean(stateManager.paramConfig?.upscale_2x || stateManager.manifest?.upscale_2x);
-
         const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+        const shouldUpscale = !isMobile && Boolean(stateManager.paramConfig?.upscale_2x || stateManager.manifest?.upscale_2x);
         const totalFramesCount = stateManager.manifest?.total_frames || 0;
         const mobileStepInterval = (isMobile && totalFramesCount > 70) ? 3 : 1;
 
@@ -415,8 +414,6 @@ export async function loadChunkBitmap(chunkIndex, currentGen = null) {
                 stateManager.loadedChunkBitmaps[chunkIndex] = volumeObj;
                 return volumeObj;
             }
-
-            // Desktop Single-Member Volume Path (full upscale_2x + ImageBitmap quality)
             const outFrames = [];
             for (let f = 0; f < numFrames; f++) {
                 const stepVal = (chunk.forecast_steps || [])[f];
