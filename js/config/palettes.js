@@ -925,21 +925,57 @@ export const Z100_ANOM_PALETTE = createAnomalyPalette(
     256
 );
 
-const MOISTURE_ANOM_LEVELS = [-4.0, -3.0, -2.0, -1.5, -1.0, -0.5, -0.25, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
-const MOISTURE_ANOM_COLORS = [
-    "#543005", "#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#fcf8eb",
-    "transparent",
-    "#e6f5f3", "#c7eae5", "#80cdc1", "#35978f", "#01665e", "#003c30"
+const PWAT_ANOM_COLORS = [
+    "#3D0A2B", "#4A0C2E", "#580E31", "#661034", "#741137", "#83123A",
+    "#90163B", "#9D1A3B", "#AA1E3B", "#B7233B", "#C4273A", "#CD333A",
+    "#D4413B", "#DB4E3B", "#E25A3B", "#E9653A", "#ED723C", "#F07E3F",
+    "#F28B42", "#F49745", "#F5A248", "#F6AC4F", "#F6B55A", "#F5BD64",
+    "#F5C56E", "#F4CC77", "#F3D383", "#F3D892", "#F4DCA0", "#F4E0AF",
+    "#F4E4BC", "#F4E8C9", "#F6EBD0", "#F7EED7", "#F8F1DE", "#FAF4E5",
+    "#FBF7EC", "transparent",
+    "#E4F6DA", "#D4F1C8", "#C3EBB7", "#B2E6A5",
+    "#A0E098", "#8CD991", "#76D28B", "#5ECC85", "#4FC286", "#3FB988",
+    "#2DAF89", "#1DA88F", "#19A79B", "#16A5A7", "#13A3B3", "#139BBD",
+    "#1591C7", "#1987D0", "#1F7CD5", "#256FD3", "#2A63D0", "#2E56CD",
+    "#3B4ECA", "#4848C6", "#5342C3", "#5D3CC0", "#6B39C1", "#7836C2",
+    "#8531C4", "#9432C3", "#A336C2", "#B339C1", "#C33DC0", "#CF4DC2",
+    "#DB5BC3", "#E669C4", "#EF7DCA", "#F495D5", "#F8ACDF", "#FBC3EA"
 ];
-export const MOISTURE_ANOM_PALETTE = createAnomalyPalette(
-    MOISTURE_ANOM_LEVELS,
-    MOISTURE_ANOM_COLORS,
-    "#3e2101",
-    "#00241d",
+
+const PWAT_ANOM_LEVELS_77 = [
+    -450, -441, -432, -423, -414, -405, -378, -333, -306, -288, -279, -270,
+    -261, -243, -234, -225, -207, -198, -189, -180, -171, -162, -153, -144,
+    -135, -126, -117, -108, -99, -90, -81, -72, -63, -54, -45, -36, -27, -18,
+    18, 27, 36, 54, 63, 72, 81, 90, 99, 108, 126, 135, 144, 153, 162, 171,
+    180, 189, 198, 207, 216, 225, 234, 252, 261, 270, 279, 288, 297, 306,
+    315, 324, 333, 342, 351, 378, 414, 423, 432, 441, 450
+];
+
+// Scale 77 levels to match PWAT Anomaly (-2.0 .. +2.0 in)
+const LIGHT_PWAT_ANOM_LEVELS = PWAT_ANOM_LEVELS_77.map(v => (v / 450.0) * 2.0);
+export const PWAT_ANOM_PALETTE = createAnomalyPalette(
+    LIGHT_PWAT_ANOM_LEVELS,
+    PWAT_ANOM_COLORS,
+    "#3D0A2B",
+    "#FBC3EA",
+    -2.0,
+    2.0,
+    256
+);
+
+// Scale 77 levels to match Multi-Day Precip Anomaly (-4.0 .. +4.0 in)
+const LIGHT_PRECIP_ANOM_LEVELS = PWAT_ANOM_LEVELS_77.map(v => (v / 450.0) * 4.0);
+export const PRECIP_ANOM_PALETTE = createAnomalyPalette(
+    LIGHT_PRECIP_ANOM_LEVELS,
+    PWAT_ANOM_COLORS,
+    "#3D0A2B",
+    "#FBC3EA",
     -4.0,
     4.0,
     256
 );
+
+export const MOISTURE_ANOM_PALETTE = PWAT_ANOM_PALETTE;
 
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
@@ -1061,8 +1097,11 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'z500_anom' || id === 'z850_anom' || id === 'z700_anom' || id.includes('height_anom')) {
         return Z500_ANOM_PALETTE;
     }
-    if (id.includes('pwat_anom') || id.includes('tp_') && id.includes('anom') || id === 'moisture_anom') {
-        return MOISTURE_ANOM_PALETTE;
+    if (id === 'pwat_anom' || id === 'moisture_anom') {
+        return PWAT_ANOM_PALETTE;
+    }
+    if (id.startsWith('tp_') && id.endsWith('_anom')) {
+        return PRECIP_ANOM_PALETTE;
     }
     if (id === 'lr700_500_anom') {
         return Z500_ANOM_PALETTE;
