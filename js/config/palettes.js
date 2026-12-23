@@ -472,6 +472,8 @@ export const Z500_ANOM_PALETTE = createAnomalyPalette(
 function generateGrLevelxPalette(rawText, minVal, maxVal, numEntries = 256) {
     const lines = rawText.trim().split('\n');
     const stops = [];
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(Number(n)))).toString(16).padStart(2, '0');
+
     for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed.startsWith('Color:')) continue;
@@ -479,7 +481,7 @@ function generateGrLevelxPalette(rawText, minVal, maxVal, numEntries = 256) {
         if (parts.length >= 4) {
             stops.push({
                 val: parts[0],
-                color: `rgb(${parts[1]}, ${parts[2]}, ${parts[3]})`
+                color: `#${toHex(parts[1])}${toHex(parts[2])}${toHex(parts[3])}`
             });
         }
     }
