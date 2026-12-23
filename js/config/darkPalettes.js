@@ -295,6 +295,222 @@ export const Z500_ANOM_PALETTE = createAnomalyPalette(
     256
 );
 
+function generateGrLevelxPalette(rawText, minVal, maxVal, numEntries = 256) {
+    const lines = rawText.trim().split('\n');
+    const stops = [];
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(Number(n)))).toString(16).padStart(2, '0');
+
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('Color:')) continue;
+        const parts = trimmed.replace('Color:', '').trim().split(/\s+/).map(Number);
+        if (parts.length >= 4) {
+            stops.push({
+                val: parts[0],
+                color: `#${toHex(parts[1])}${toHex(parts[2])}${toHex(parts[3])}`
+            });
+        }
+    }
+    stops.sort((a, b) => a.val - b.val);
+    if (stops.length === 0) return Array(numEntries).fill('#ffffff');
+
+    const palette = [];
+    for (let i = 0; i < numEntries; i++) {
+        const v = minVal + (i / (numEntries - 1)) * (maxVal - minVal);
+        if (v <= stops[0].val) {
+            palette.push(stops[0].color);
+            continue;
+        }
+        if (v >= stops[stops.length - 1].val) {
+            palette.push(stops[stops.length - 1].color);
+            continue;
+        }
+        let c = stops[0].color;
+        for (let j = 0; j < stops.length - 1; j++) {
+            if (v >= stops[j].val && v < stops[j + 1].val) {
+                c = stops[j].color;
+                break;
+            }
+        }
+        palette.push(c);
+    }
+    return palette;
+}
+
+const RAW_T850_ANOM_DARK = `
+Color: -35.694 230 254 246
+Color: -34.11018 230 254 246
+Color: -34.092 214 253 240
+Color: -32.36418 214 253 240
+Color: -32.346 198 252 233
+Color: -30.60018 198 252 233
+Color: -30.582 167 244 226
+Color: -27.72018 167 244 226
+Color: -27.702 103 219 220
+Color: -24.28218 103 219 220
+Color: -24.264 57 197 215
+Color: -22.44618 57 197 215
+Color: -22.428 45 185 214
+Color: -21.56418 45 185 214
+Color: -21.546 34 173 212
+Color: -19.81818 34 173 212
+Color: -19.8 18 156 210
+Color: -17.98218 18 156 210
+Color: -17.964 11 144 208
+Color: -17.10018 11 144 208
+Color: -17.082 13 137 205
+Color: -16.14618 13 137 205
+Color: -16.128 14 130 202
+Color: -15.26418 14 130 202
+Color: -15.246 16 123 200
+Color: -14.38218 16 123 200
+Color: -14.364 17 116 197
+Color: -13.51818 17 116 197
+Color: -13.5 19 109 195
+Color: -12.54618 19 109 195
+Color: -12.528 21 102 192
+Color: -11.68218 21 102 192
+Color: -11.664 22 95 185
+Color: -10.80018 22 95 185
+Color: -10.782 24 89 177
+Color: -9.91818 24 89 177
+Color: -9.9 25 83 169
+Color: -8.96418 25 83 169
+Color: -8.946 27 76 161
+Color: -8.08218 27 76 161
+Color: -8.064 28 70 153
+Color: -7.20018 28 70 153
+Color: -7.182 30 63 145
+Color: -6.33618 30 63 145
+Color: -6.318 31 57 135
+Color: -5.36418 31 57 135
+Color: -5.346 29 51 119
+Color: -4.48218 29 51 119
+Color: -4.464 28 46 104
+Color: -3.61818 28 46 104
+Color: -3.6 27 41 88
+Color: -2.64618 27 41 88
+Color: -2.628 25 35 72
+Color: -1.78218 25 35 72
+Color: -1.764 24 30 57
+Color: -0.90018 24 30 57
+Color: -0.882 22 22 34
+Color: 0.93582 22 22 34
+Color: 0.954 37 22 55
+Color: 1.81782 37 22 55
+Color: 1.836 46 22 69
+Color: 2.69982 46 22 69
+Color: 2.718 55 23 83
+Color: 3.56382 55 23 83
+Color: 3.582 65 23 97
+Color: 4.53582 65 23 97
+Color: 4.554 74 23 111
+Color: 5.41782 74 23 111
+Color: 5.436 84 23 125
+Color: 6.28182 84 23 125
+Color: 6.3 94 23 131
+Color: 7.16382 94 23 131
+Color: 7.182 105 23 136
+Color: 8.11782 105 23 136
+Color: 8.136 115 23 140
+Color: 8.99982 115 23 140
+Color: 9.018 126 23 145
+Color: 9.88182 126 23 145
+Color: 9.9 142 23 152
+Color: 11.71782 142 23 152
+Color: 11.736 158 25 157
+Color: 12.59982 158 25 157
+Color: 12.618 166 34 149
+Color: 13.46382 166 34 149
+Color: 13.482 180 49 138
+Color: 15.29982 180 49 138
+Color: 15.318 193 63 126
+Color: 16.18182 193 63 126
+Color: 16.2 202 72 119
+Color: 17.06382 202 72 119
+Color: 17.082 211 82 111
+Color: 18.01782 211 82 111
+Color: 18.036 218 92 104
+Color: 18.89982 218 92 104
+Color: 18.918 223 101 97
+Color: 19.78182 223 101 97
+Color: 19.8 228 110 91
+Color: 20.64582 228 110 91
+Color: 20.664 233 119 84
+Color: 21.61782 233 119 84
+Color: 21.636 238 129 78
+Color: 22.49982 238 129 78
+Color: 22.518 242 138 72
+Color: 23.36382 242 138 72
+Color: 23.382 248 154 62
+Color: 25.21782 248 154 62
+Color: 25.236 245 184 53
+Color: 26.96382 245 184 53
+Color: 26.982 243 213 44
+Color: 28.72782 243 213 44
+Color: 28.746 240 244 35
+Color: 30.65382 240 244 35
+Color: 30.672 244 250 82
+Color: 32.39982 244 250 82
+Color: 32.418 248 251 137
+Color: 34.14582 248 251 137
+`;
+
+export const T850_ANOM_DARK_PALETTE = generateGrLevelxPalette(RAW_T850_ANOM_DARK, -36.0, 36.0, 256);
+
+const DARK_PWAT_ANOM_COLORS = [
+    "#FFF3DC", "#FDEED2", "#FBE8C8", "#F9E3BE", "#F7DEB4", "#F5D9AA",
+    "#F2D3A0", "#F0CE96", "#EDC88E", "#EAC286", "#E7BC7E", "#E4B576",
+    "#E1AF6E", "#DDA966", "#DAA25E", "#D59C58", "#CF9653", "#C9904E",
+    "#C38A49", "#BD8344", "#B77D3F", "#B1773A", "#A87036", "#9D6832",
+    "#92602F", "#87582B", "#7C5028", "#704824", "#654021", "#5A391E",
+    "#4D311B", "#412A19", "#352216", "#291B14", "#1C1411", "#100C0F",
+    "#04050C", "transparent",
+    "#04050C", "#060D21", "#091635", "#0B1E4A", "#0E265F", "#102F73",
+    "#133788", "#153F9C", "#1747AE", "#1A4DB6", "#1C53BD", "#1F59C4",
+    "#215FCC", "#2465D3", "#266BDA", "#2970E2", "#2C77E7", "#327DEA",
+    "#3783EE", "#3D8AF1", "#4290F4", "#4897F7", "#4D9DFB", "#53A3FE",
+    "#5BAAFF", "#66B0FF", "#70B6FF", "#7ABCFF", "#85C2FF", "#8FC8FF",
+    "#9ACFFF", "#A4D5FF", "#AEDAFF", "#B8DFFF", "#C3E3FF", "#CDE8FF",
+    "#D7EDFF", "#E1F2FF", "#ECF6FF", "#F6FBFF"
+];
+
+// Scale DARK_ANOM_LEVELS to match PWAT Anomaly (-2.0 .. +2.0 inches)
+const DARK_PWAT_ANOM_LEVELS = DARK_ANOM_LEVELS.map(v => (v / 450.0) * 2.0);
+export const DARK_PWAT_ANOM_PALETTE = createAnomalyPalette(
+    DARK_PWAT_ANOM_LEVELS,
+    DARK_PWAT_ANOM_COLORS,
+    "#FFF3DC",
+    "#F6FBFF",
+    -2.0,
+    2.0,
+    256
+);
+
+// Scale DARK_ANOM_LEVELS to match Multi-day Precip Anomaly (-4.0 .. +4.0 inches)
+const DARK_PRECIP_ANOM_LEVELS = DARK_ANOM_LEVELS.map(v => (v / 450.0) * 4.0);
+export const DARK_PRECIP_ANOM_PALETTE = createAnomalyPalette(
+    DARK_PRECIP_ANOM_LEVELS,
+    DARK_PWAT_ANOM_COLORS,
+    "#FFF3DC",
+    "#F6FBFF",
+    -4.0,
+    4.0,
+    256
+);
+
+// Height Anomaly stretched to +/- 1000m for 100mb and 50mb
+const DARK_Z100_ANOM_LEVELS = DARK_ANOM_LEVELS.map(v => (v / 450.0) * 1000.0);
+export const Z100_ANOM_DARK_PALETTE = createAnomalyPalette(
+    DARK_Z100_ANOM_LEVELS,
+    DARK_ANOM_COLORS,
+    DARK_ANOM_BELOW,
+    DARK_ANOM_ABOVE,
+    -1000.0,
+    1000.0,
+    256
+);
+
 export const PRATE_PALETTE = LIGHT_PRATE_PALETTE;
 
 // 💧 Dark Mode PWAT Palette (0.0" -> 4.0" piecewise mapped matching parameters.json)
@@ -359,7 +575,22 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id === 'sf') {
         return ASNOW_PALETTE;
     }
-    if (id === 'z500_anom' || id.includes('anom')) {
+    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom') {
+        return T850_ANOM_DARK_PALETTE;
+    }
+    if (id.includes('pwat_anom')) {
+        return DARK_PWAT_ANOM_PALETTE;
+    }
+    if (id.startsWith('tp_') && id.endsWith('_anom')) {
+        return DARK_PRECIP_ANOM_PALETTE;
+    }
+    if (id === 'z100_anom' || id === 'z50_anom') {
+        return Z100_ANOM_DARK_PALETTE;
+    }
+    if (id === 'z500_anom' || id === 'z850_anom' || id === 'z700_anom') {
+        return Z500_ANOM_PALETTE;
+    }
+    if (id.includes('anom')) {
         return Z500_ANOM_PALETTE;
     }
     if (id === 'tp' || id.startsWith('tp_') || id === 'precip' || id.includes('precip')) {
