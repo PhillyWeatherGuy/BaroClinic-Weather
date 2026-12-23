@@ -469,6 +469,476 @@ export const Z500_ANOM_PALETTE = createAnomalyPalette(
     256
 );
 
+function generateGrLevelxPalette(rawText, minVal, maxVal, numEntries = 256) {
+    const lines = rawText.trim().split('\n');
+    const stops = [];
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('Color:')) continue;
+        const parts = trimmed.replace('Color:', '').trim().split(/\s+/).map(Number);
+        if (parts.length >= 4) {
+            stops.push({
+                val: parts[0],
+                color: `rgb(${parts[1]}, ${parts[2]}, ${parts[3]})`
+            });
+        }
+    }
+    stops.sort((a, b) => a.val - b.val);
+    if (stops.length === 0) return Array(numEntries).fill('#ffffff');
+
+    const palette = [];
+    for (let i = 0; i < numEntries; i++) {
+        const v = minVal + (i / (numEntries - 1)) * (maxVal - minVal);
+        if (v <= stops[0].val) {
+            palette.push(stops[0].color);
+            continue;
+        }
+        if (v >= stops[stops.length - 1].val) {
+            palette.push(stops[stops.length - 1].color);
+            continue;
+        }
+        let c = stops[0].color;
+        for (let j = 0; j < stops.length - 1; j++) {
+            if (v >= stops[j].val && v < stops[j + 1].val) {
+                c = stops[j].color;
+                break;
+            }
+        }
+        palette.push(c);
+    }
+    return palette;
+}
+
+const RAW_T2M_ANOM = `
+Color: -29.214 234 142 225
+Color: -29.12418 234 142 225
+Color: -29.106 249 151 239
+Color: -28.47618 249 151 239
+Color: -28.458 247 120 235
+Color: -27.57618 247 120 235
+Color: -27.558 245 84 229
+Color: -26.65818 245 84 229
+Color: -26.64 241 20 219
+Color: -25.75818 241 20 219
+Color: -25.74 199 12 181
+Color: -24.84018 199 12 181
+Color: -24.822 171 10 155
+Color: -24.03018 171 10 155
+Color: -24.012 133 8 118
+Color: -23.11218 133 8 118
+Color: -23.094 100 5 91
+Color: -21.29418 100 5 91
+Color: -21.276 52 35 173
+Color: -19.47618 52 35 173
+Color: -19.458 71 59 199
+Color: -18.64818 71 59 199
+Color: -18.63 113 97 222
+Color: -17.74818 113 97 222
+Color: -17.73 129 112 235
+Color: -16.83018 129 112 235
+Color: -16.812 161 141 255
+Color: -15.93018 161 141 255
+Color: -15.912 193 181 255
+Color: -15.01218 193 181 255
+Color: -14.994 221 224 240
+Color: -14.20218 221 224 240
+Color: -14.184 234 251 233
+Color: -13.28418 234 251 233
+Color: -13.266 181 251 171
+Color: -12.36618 181 251 171
+Color: -12.348 151 245 141
+Color: -11.46618 151 245 141
+Color: -11.448 120 245 114
+Color: -10.54818 120 245 114
+Color: -10.53 80 241 80
+Color: -9.64818 80 241 80
+Color: -9.63 54 211 60
+Color: -8.82018 54 211 60
+Color: -8.802 30 181 30
+Color: -7.92018 30 181 30
+Color: -7.902 14 161 14
+Color: -7.00218 14 161 14
+Color: -6.984 20 100 211
+Color: -6.10218 20 100 211
+Color: -6.084 30 110 235
+Color: -5.18418 30 110 235
+Color: -5.166 60 151 245
+Color: -4.37418 60 151 245
+Color: -4.356 80 165 245
+Color: -3.45618 80 165 245
+Color: -3.438 120 185 251
+Color: -2.53818 120 185 251
+Color: -2.52 151 211 251
+Color: -1.63818 151 211 251
+Color: -1.62 181 241 251
+Color: -0.72018 181 241 251
+Color: -0.702 255 255 255
+Color: 1.00782 255 255 255
+Color: 1.026 255 255 169
+Color: 1.90782 255 255 169
+Color: 1.926 255 227 145
+Color: 2.82582 255 227 145
+Color: 2.844 255 197 120
+Color: 3.72582 255 197 120
+Color: 3.744 255 183 108
+Color: 4.64382 255 183 108
+Color: 4.662 255 167 96
+Color: 5.56182 255 167 96
+Color: 5.58 255 153 84
+Color: 6.37182 255 153 84
+Color: 6.39 255 139 72
+Color: 7.28982 255 139 72
+Color: 7.308 255 108 48
+Color: 8.18982 255 108 48
+Color: 8.208 255 78 24
+Color: 9.10782 255 78 24
+Color: 9.126 233 42 0
+Color: 10.00782 233 42 0
+Color: 10.026 212 36 0
+Color: 10.83582 212 36 0
+Color: 10.854 190 28 0
+Color: 11.73582 190 28 0
+Color: 11.754 167 25 14
+Color: 12.65382 167 25 14
+Color: 12.672 144 14 0
+Color: 13.55382 144 14 0
+Color: 13.572 117 14 5
+Color: 14.47182 117 14 5
+Color: 14.49 101 1 0
+Color: 15.38982 101 1 0
+Color: 15.408 75 4 14
+Color: 16.19982 75 4 14
+Color: 16.218 97 61 50
+Color: 17.11782 97 61 50
+Color: 17.136 122 83 61
+Color: 18.01782 122 83 61
+Color: 18.036 145 109 86
+Color: 18.93582 145 109 86
+Color: 18.954 161 120 106
+Color: 19.83582 161 120 106
+Color: 19.854 179 147 135
+Color: 20.66382 179 147 135
+Color: 20.682 198 161 142
+Color: 21.56382 198 161 142
+Color: 21.582 225 191 181
+Color: 22.48182 225 191 181
+Color: 22.5 243 222 211
+Color: 23.38182 243 222 211
+Color: 23.4 254 238 233
+Color: 25.21782 254 238 233
+Color: 25.236 252 204 201
+Color: 26.02782 252 204 201
+Color: 26.046 243 160 160
+Color: 26.94582 243 160 160
+Color: 26.964 229 130 129
+Color: 27.84582 229 130 129
+Color: 27.864 226 100 100
+Color: 28.76382 226 100 100
+Color: 28.782 219 87 72
+Color: 29.66382 219 87 72
+Color: 29.682 199 60 59
+Color: 30.49182 199 60 59
+Color: 30.51 176 53 42
+Color: 31.39182 176 53 42
+Color: 31.41 167 25 14
+Color: 32.21982 167 25 14
+Color: 32.238 145 47 28
+Color: 32.30982 145 47 28
+`;
+
+const RAW_T850_ANOM = `
+Color: -35.694 249 151 239
+Color: -34.11018 249 151 239
+Color: -34.092 247 120 235
+Color: -32.36418 247 120 235
+Color: -32.346 245 84 229
+Color: -30.60018 245 84 229
+Color: -30.582 241 20 219
+Color: -27.72018 241 20 219
+Color: -27.702 184 11 167
+Color: -24.28218 184 11 167
+Color: -24.264 120 7 108
+Color: -22.44618 120 7 108
+Color: -22.428 82 15 65
+Color: -21.56418 82 15 65
+Color: -21.546 51 42 168
+Color: -19.81818 51 42 168
+Color: -19.8 94 80 211
+Color: -17.98218 94 80 211
+Color: -17.964 117 129 219
+Color: -17.10018 117 129 219
+Color: -17.082 160 140 253
+Color: -16.14618 160 140 253
+Color: -16.128 191 180 253
+Color: -15.26418 191 180 253
+Color: -15.246 221 225 239
+Color: -14.38218 221 225 239
+Color: -14.364 217 241 213
+Color: -13.51818 217 241 213
+Color: -13.5 181 251 171
+Color: -12.54618 181 251 171
+Color: -12.528 135 245 127
+Color: -11.68218 135 245 127
+Color: -11.664 126 231 120
+Color: -10.80018 126 231 120
+Color: -10.782 80 241 80
+Color: -9.91818 80 241 80
+Color: -9.9 54 211 60
+Color: -8.96418 54 211 60
+Color: -8.946 30 181 30
+Color: -8.08218 30 181 30
+Color: -8.064 14 161 14
+Color: -7.20018 14 161 14
+Color: -7.182 26 102 217
+Color: -6.33618 26 102 217
+Color: -6.318 30 110 235
+Color: -5.36418 30 110 235
+Color: -5.346 60 151 245
+Color: -4.48218 60 151 245
+Color: -4.464 80 165 245
+Color: -3.61818 80 165 245
+Color: -3.6 120 185 251
+Color: -2.64618 120 185 251
+Color: -2.628 151 211 251
+Color: -1.78218 151 211 251
+Color: -1.764 181 241 251
+Color: -0.90018 181 241 251
+Color: -0.882 255 255 255
+Color: 0.93582 255 255 255
+Color: 0.954 255 255 169
+Color: 1.81782 255 255 169
+Color: 1.836 255 225 143
+Color: 2.69982 255 225 143
+Color: 2.718 255 197 120
+Color: 3.56382 255 197 120
+Color: 3.582 255 183 108
+Color: 4.53582 255 183 108
+Color: 4.554 255 167 96
+Color: 5.41782 255 167 96
+Color: 5.436 255 153 84
+Color: 6.28182 255 153 84
+Color: 6.3 255 139 72
+Color: 7.16382 255 139 72
+Color: 7.182 255 108 48
+Color: 8.11782 255 108 48
+Color: 8.136 255 78 24
+Color: 8.99982 255 78 24
+Color: 9.018 231 45 3
+Color: 9.88182 231 45 3
+Color: 9.9 201 35 3
+Color: 11.71782 201 35 3
+Color: 11.736 170 40 15
+Color: 12.59982 170 40 15
+Color: 12.618 144 13 0
+Color: 13.46382 144 13 0
+Color: 13.482 112 3 0
+Color: 15.29982 112 3 0
+Color: 15.318 77 17 9
+Color: 16.18182 77 17 9
+Color: 16.2 106 55 50
+Color: 17.06382 106 55 50
+Color: 17.082 114 84 63
+Color: 18.01782 114 84 63
+Color: 18.036 144 108 74
+Color: 18.89982 144 108 74
+Color: 18.918 169 120 88
+Color: 19.78182 169 120 88
+Color: 19.8 180 145 123
+Color: 20.64582 180 145 123
+Color: 20.664 194 160 151
+Color: 21.61782 194 160 151
+Color: 21.636 219 193 184
+Color: 22.49982 219 193 184
+Color: 22.518 241 217 210
+Color: 23.36382 241 217 210
+Color: 23.382 244 240 236
+Color: 25.21782 244 240 236
+Color: 25.236 241 217 210
+Color: 26.96382 241 217 210
+Color: 26.982 245 161 161
+Color: 28.72782 245 161 161
+Color: 28.746 230 132 150
+Color: 30.65382 230 132 150
+Color: 30.672 222 109 85
+Color: 32.39982 222 109 85
+Color: 32.418 204 70 88
+Color: 34.14582 204 70 88
+`;
+
+const RAW_MSLP_ANOM = `
+Color: -50.7 170 177 172
+Color: -50.5001 170 177 172
+Color: -50.4 178 181 184
+Color: -49.9001 178 181 184
+Color: -49.8 170 177 172
+Color: -48.9001 170 177 172
+Color: -48.8 155 162 162
+Color: -48.0001 155 162 162
+Color: -47.9 137 162 148
+Color: -46.9001 137 162 148
+Color: -46.8 118 155 137
+Color: -45.9001 118 155 137
+Color: -45.8 104 147 124
+Color: -45.0001 104 147 124
+Color: -44.9 89 139 112
+Color: -43.9001 89 139 112
+Color: -43.8 75 131 103
+Color: -42.9001 75 131 103
+Color: -42.8 52 118 84
+Color: -40.9001 52 118 84
+Color: -40.8 28 106 66
+Color: -39.9001 28 106 66
+Color: -39.8 16 98 55
+Color: -39.0001 16 98 55
+Color: -38.9 30 115 60
+Color: -36.9001 30 115 60
+Color: -36.8 55 134 72
+Color: -36.0001 55 134 72
+Color: -35.9 80 153 84
+Color: -34.0001 80 153 84
+Color: -33.9 105 170 97
+Color: -32.9001 105 170 97
+Color: -32.8 122 183 108
+Color: -31.9001 122 183 108
+Color: -31.8 141 195 116
+Color: -31.0001 141 195 116
+Color: -30.9 156 205 123
+Color: -29.9001 156 205 123
+Color: -29.8 175 219 135
+Color: -28.9001 175 219 135
+Color: -28.8 191 231 143
+Color: -28.0001 191 231 143
+Color: -27.9 209 243 153
+Color: -26.9001 209 243 153
+Color: -26.8 204 219 154
+Color: -25.9001 204 219 154
+Color: -25.8 190 207 165
+Color: -25.0001 190 207 165
+Color: -24.9 176 189 158
+Color: -22.9001 176 189 158
+Color: -22.8 165 168 158
+Color: -22.0001 165 168 158
+Color: -21.9 155 162 162
+Color: -20.9001 155 162 162
+Color: -20.8 146 142 163
+Color: -19.0001 146 142 163
+Color: -18.9 135 122 165
+Color: -17.9001 135 122 165
+Color: -17.8 126 110 167
+Color: -17.0001 126 110 167
+Color: -16.9 100 82 173
+Color: -16.0001 100 82 173
+Color: -15.9 72 68 177
+Color: -14.9001 72 68 177
+Color: -14.8 50 68 175
+Color: -13.0001 50 68 175
+Color: -12.9 40 76 173
+Color: -11.9001 40 76 173
+Color: -11.8 27 92 173
+Color: -10.0001 27 92 173
+Color: -9.9 31 119 209
+Color: -8.0001 31 119 209
+Color: -7.9 69 148 228
+Color: -6.0001 69 148 228
+Color: -5.9 108 171 235
+Color: -5.0001 108 171 235
+Color: -4.9 135 187 237
+Color: -3.9001 135 187 237
+Color: -3.8 148 193 237
+Color: -3.0001 148 193 237
+Color: -2.9 161 201 241
+Color: -2.0001 161 201 241
+Color: -1.9 255 255 255
+Color: 2.0999 255 255 255
+Color: 2.2 255 255 179
+Color: 2.9999 255 255 179
+Color: 3.1 255 251 169
+Color: 3.9999 255 251 169
+Color: 4.1 255 245 155
+Color: 5.9999 255 245 155
+Color: 6.1 255 237 139
+Color: 6.9999 255 237 139
+Color: 7.1 254 229 129
+Color: 8.9999 254 229 129
+Color: 9.1 255 212 107
+Color: 10.8999 255 212 107
+Color: 11 255 192 87
+Color: 12.9999 255 192 87
+Color: 13.1 255 175 72
+Color: 13.8999 255 175 72
+Color: 14 255 163 62
+Color: 14.9999 255 163 62
+Color: 15.1 253 143 49
+Color: 16.8999 253 143 49
+Color: 17 255 108 24
+Color: 17.9999 255 108 24
+Color: 18.1 253 85 11
+Color: 19.8999 253 85 11
+Color: 20 244 55 0
+Color: 21.8999 244 55 0
+Color: 22 219 22 0
+Color: 24.8999 219 22 0
+Color: 25 204 11 0
+Color: 25.9999 204 11 0
+Color: 26.1 194 3 11
+Color: 27.8999 194 3 11
+Color: 28 203 9 30
+Color: 30.8999 203 9 30
+Color: 31 212 24 70
+Color: 33.8999 212 24 70
+Color: 34 217 38 98
+Color: 35.8999 217 38 98
+Color: 36 213 53 117
+Color: 36.8999 213 53 117
+Color: 37 209 68 132
+Color: 38.8999 209 68 132
+Color: 39 205 92 155
+Color: 41.8999 205 92 155
+Color: 42 199 116 172
+Color: 43.9999 199 116 172
+Color: 44.1 199 129 179
+Color: 45.8999 199 129 179
+Color: 46 197 145 187
+Color: 47.8999 197 145 187
+Color: 48 198 163 194
+Color: 49.7999 198 163 194
+Color: 49.9 198 183 198
+Color: 50.7999 198 183 198
+Color: 50.9 198 163 194
+Color: 50.9999 198 163 194
+`;
+
+export const T2M_ANOM_PALETTE = generateGrLevelxPalette(RAW_T2M_ANOM, -30.0, 33.0, 256);
+export const T850_ANOM_PALETTE = generateGrLevelxPalette(RAW_T850_ANOM, -36.0, 36.0, 256);
+export const MSLP_ANOM_PALETTE = generateGrLevelxPalette(RAW_MSLP_ANOM, -52.0, 52.0, 256);
+
+const Z100_ANOM_LEVELS = ANOM_LEVELS.map(v => (v / 450.0) * 1000.0);
+export const Z100_ANOM_PALETTE = createAnomalyPalette(
+    Z100_ANOM_LEVELS,
+    ANOM_COLORS,
+    ANOM_BELOW,
+    ANOM_ABOVE,
+    -1000.0,
+    1000.0,
+    256
+);
+
+const MOISTURE_ANOM_LEVELS = [-4.0, -3.0, -2.0, -1.5, -1.0, -0.5, -0.25, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
+const MOISTURE_ANOM_COLORS = [
+    "#543005", "#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#fcf8eb",
+    "transparent",
+    "#e6f5f3", "#c7eae5", "#80cdc1", "#35978f", "#01665e", "#003c30"
+];
+export const MOISTURE_ANOM_PALETTE = createAnomalyPalette(
+    MOISTURE_ANOM_LEVELS,
+    MOISTURE_ANOM_COLORS,
+    "#3e2101",
+    "#00241d",
+    -4.0,
+    4.0,
+    256
+);
+
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
 export const PRATE_PALETTE = createNonLinearPrecipPalette(
@@ -574,7 +1044,31 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id === 'sf') {
         return ASNOW_PALETTE;
     }
-    if (id === 'z500_anom' || id.includes('anom')) {
+    if (id === '2t_anom') {
+        return T2M_ANOM_PALETTE;
+    }
+    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom') {
+        return T850_ANOM_PALETTE;
+    }
+    if (id === 'mslp_anom') {
+        return MSLP_ANOM_PALETTE;
+    }
+    if (id === 'z100_anom' || id === 'z50_anom') {
+        return Z100_ANOM_PALETTE;
+    }
+    if (id === 'z500_anom' || id === 'z850_anom' || id === 'z700_anom' || id.includes('height_anom')) {
+        return Z500_ANOM_PALETTE;
+    }
+    if (id.includes('pwat_anom') || id.includes('tp_') && id.includes('anom') || id === 'moisture_anom') {
+        return MOISTURE_ANOM_PALETTE;
+    }
+    if (id === 'lr700_500_anom') {
+        return Z500_ANOM_PALETTE;
+    }
+    if (id === 'w100_anom' || id === 'w50_anom' || id.includes('wind_anom')) {
+        return Z500_ANOM_PALETTE;
+    }
+    if (id.includes('anom')) {
         return Z500_ANOM_PALETTE;
     }
     if (id === 'tp' || id.startsWith('tp_') || id === 'precip' || id.includes('precip')) {
