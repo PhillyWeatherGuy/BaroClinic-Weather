@@ -1002,7 +1002,7 @@ const LR_ANOM_COLORS = [
     "#2E0211"
 ];
 
-function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0) {
+function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, saturateFrac = 1.0) {
     const rgb = hexColors.map((h) => {
         const clean = h.replace('#', '');
         return [
@@ -1016,7 +1016,8 @@ function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0) {
     const maxStop = rgb.length - 1;
     const palette = [];
     for (let i = 0; i < numEntries; i++) {
-        const t = (i - center) / center; // -1..1
+        const rawT = (i - center) / center; // -1..1 across data range (±10)
+        const t = Math.max(-1, Math.min(1, rawT / saturateFrac)); // clamp at ±8
         const u = Math.sign(t) * Math.pow(Math.abs(t), gamma);
         const pos = ((u + 1) / 2) * maxStop;
         const lo = Math.floor(pos);
@@ -1030,7 +1031,7 @@ function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0) {
     return palette;
 }
 
-export const LR_ANOM_PALETTE = createDivergingPalette(LR_ANOM_COLORS, 256, 0.65);
+export const LR_ANOM_PALETTE = createDivergingPalette(LR_ANOM_COLORS, 256, 0.65, 8.0 / 10.0);
 
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
