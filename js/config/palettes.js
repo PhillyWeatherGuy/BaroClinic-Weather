@@ -1002,7 +1002,7 @@ const LR_ANOM_COLORS = [
     "#2E0211"
 ];
 
-function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, saturateFrac = 1.0) {
+export function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, saturateFrac = 1.0) {
     const center = (numEntries - 1) / 2;
     const maxStop = hexColors.length - 1;
     const palette = [];

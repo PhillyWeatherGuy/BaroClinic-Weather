@@ -3,6 +3,7 @@ import {
     PRATE_PALETTE as LIGHT_PRATE_PALETTE, 
     TEMP_PALETTE as LIGHT_TEMP_PALETTE, 
     TEMP_2M_PALETTE as LIGHT_TEMP_2M_PALETTE,
+    createDivergingPalette,
     getPaletteForParameter as getLightPalette
 } from './palettes.js';
 
@@ -558,6 +559,16 @@ export const W925_PALETTE = createNonLinearPrecipPalette(
     256
 );
 
+// 📈 Dark Mode 700-500mb Lapse Rate Anomaly Colors (±8 scale within ±10 range, discrete no-blend)
+const DARK_LR_ANOM_COLORS = [
+    "#F5D0FE", "#D946EF", "#9333EA", "#3B82F6", "#06B6D4", "#14B8A6",
+    "#10B981", "#4ADE80", "#1E3A2F", "#1E2229", "#3F371D", "#856404",
+    "#D97706", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#F472B6",
+    "#FCE7F3"
+];
+
+export const DARK_LR_ANOM_PALETTE = createDivergingPalette(DARK_LR_ANOM_COLORS, 256, 0.65, 8.0 / 10.0);
+
 /**
  * 🌟 Dynamic Palette Selector
  */
@@ -586,6 +597,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id.startsWith('tp_') && id.endsWith('_anom')) {
         return DARK_PRECIP_ANOM_PALETTE;
+    }
+    if (id === 'lr700_500_anom') {
+        return DARK_LR_ANOM_PALETTE;
     }
     if (id === 'z100_anom' || id === 'z50_anom') {
         return Z100_ANOM_DARK_PALETTE;
