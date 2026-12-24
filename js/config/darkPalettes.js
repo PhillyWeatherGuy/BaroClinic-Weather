@@ -578,6 +578,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom') {
         return T850_ANOM_DARK_PALETTE;
     }
+    if (id === 'w100_anom' || id === 'w50_anom' || id.includes('wind_anom')) {
+        return T850_ANOM_DARK_PALETTE;
+    }
     if (id.includes('pwat_anom')) {
         return DARK_PWAT_ANOM_PALETTE;
     }
