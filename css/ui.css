@@ -946,6 +946,41 @@
     display: none;
 }
 
+#param-list-container {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    white-space: normal;
+    padding: 4px 8px;
+}
+
+.param-subcat-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.param-subcat-label {
+    min-width: 124px;
+    flex-shrink: 0;
+    font-family: 'Roboto', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    color: #94a3b8;
+    letter-spacing: 0.2px;
+}
+
+body.light-mode .param-subcat-label {
+    color: #64748b;
+}
+
+.param-subcat-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
 .model-select-btn {
     background: #181d28;
     border: 1px solid #262f3f;
@@ -5531,9 +5566,7 @@ body.light-mode .legend-edit-pencil-btn:hover {
         border-top: none;
     }
 
-    /* 🌟 Enable horizontal touch swipe scrolling for parameter options */
-    .model-list-scroll-container,
-    #param-list-container,
+    /* 🌟 Enable horizontal touch swipe scrolling for model options & per-row parameter pills */
     #model-list-container {
         overflow-x: auto !important;
         overflow-y: hidden !important;
@@ -5543,7 +5576,36 @@ body.light-mode .legend-edit-pencil-btn:hover {
         scrollbar-width: none;
     }
 
-    .model-list-scroll-container::-webkit-scrollbar,
+    #param-list-container {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        white-space: normal !important;
+        max-height: 55vh;
+        padding: 4px 2px;
+    }
+
+    .param-subcat-row {
+        gap: 8px;
+    }
+
+    .param-subcat-label {
+        min-width: 92px;
+        font-size: 10.5px;
+    }
+
+    .param-subcat-pills {
+        flex-wrap: nowrap;
+        gap: 6px;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+        scrollbar-width: none;
+    }
+
+    .param-subcat-pills::-webkit-scrollbar,
     #param-list-container::-webkit-scrollbar,
     #model-list-container::-webkit-scrollbar {
         display: none;

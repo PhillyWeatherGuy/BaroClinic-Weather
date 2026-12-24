@@ -122,55 +122,117 @@
       "category": "Ensemble",
       "resolution": "28km",
       "supported_params": [
-        "prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"
+        "prate",
+        "asnow",
+        "asnow_24h",
+        "tp",
+        "tp_24h",
+        "pva",
+        "z500_anom"
       ],
       "variants": [
         {
           "id": "aifs_ens_mean",
           "name": "mean",
           "displayName": "AIFS-ENS",
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens_control",
           "name": "control",
           "displayName": "AIFS-ENS",
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens",
           "name": "1-10",
           "displayName": "AIFS-ENS",
           "ensemble": true,
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens_11_20",
           "name": "11-20",
           "displayName": "AIFS-ENS",
           "ensemble": true,
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens_21_30",
           "name": "21-30",
           "displayName": "AIFS-ENS",
           "ensemble": true,
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens_31_40",
           "name": "31-40",
           "displayName": "AIFS-ENS",
           "ensemble": true,
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         },
         {
           "id": "aifs_ens_41_50",
           "name": "41-50",
           "displayName": "AIFS-ENS",
           "ensemble": true,
-          "supported_params": ["prate", "asnow", "asnow_24h", "tp", "tp_24h", "pva", "z500_anom"]
+          "supported_params": [
+            "prate",
+            "asnow",
+            "asnow_24h",
+            "tp",
+            "tp_24h",
+            "pva",
+            "z500_anom"
+          ]
         }
       ]
     },
@@ -651,12 +713,39 @@
       ]
     }
   },
+  "subcategories": {
+    "Surface and Precipitation": [
+      "Accumulation",
+      "Precip & Moisture",
+      "Anomaly",
+      "Precip Anomaly"
+    ],
+    "Upper/Lower Air Dynamics": [
+      "Wind & Height",
+      "Surface Wind",
+      "Height Anomaly",
+      "Wind Anomaly",
+      "Vorticity"
+    ],
+    "Thermodynamics": [
+      "Temperature",
+      "Temp Anomaly"
+    ],
+    "Severe Weather": [
+      "Instability",
+      "Anomaly"
+    ],
+    "Winter Weather": [
+      "Snowfall"
+    ]
+  },
   "parameters": {
     "2t": {
       "id": "2t",
       "name": "2m Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "2t",
       "upscale_2x": false,
@@ -671,8 +760,9 @@
     "t1000": {
       "id": "t1000",
       "name": "1000mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -687,8 +777,9 @@
     "t925": {
       "id": "t925",
       "name": "925mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -703,8 +794,9 @@
     "t850": {
       "id": "t850",
       "name": "850mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -719,8 +811,9 @@
     "t700": {
       "id": "t700",
       "name": "700mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -735,8 +828,9 @@
     "t600": {
       "id": "t600",
       "name": "600mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -751,8 +845,9 @@
     "t500": {
       "id": "t500",
       "name": "500mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -767,8 +862,9 @@
     "t400": {
       "id": "t400",
       "name": "400mb Temperature",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temperature",
       "shader": "precip",
       "palette": "temp",
       "upscale_2x": false,
@@ -785,6 +881,7 @@
       "name": "Surface-Based CAPE",
       "unit": "J/Kg",
       "category": "Severe Weather",
+      "subcategory": "Instability",
       "shader": "precip",
       "palette": "cape",
       "upscale_2x": false,
@@ -801,13 +898,24 @@
       "name": "Total Accum. Precip",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Accumulation",
       "shader": "precip",
       "palette": "precip",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 1.0, 10.0, 50.0],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          50.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -817,13 +925,24 @@
       "name": "1-Hour Accum. Precip",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Accumulation",
       "shader": "precip",
       "palette": "precip",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 1.0, 10.0, 50.0],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          50.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -833,13 +952,24 @@
       "name": "3-Hour Accum. Precip",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Accumulation",
       "shader": "precip",
       "palette": "precip",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 1.0, 10.0, 50.0],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          50.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -849,13 +979,24 @@
       "name": "6-Hour Accum. Precip",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Accumulation",
       "shader": "precip",
       "palette": "precip",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 1.0, 10.0, 50.0],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          50.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -865,13 +1006,24 @@
       "name": "24-Hour Accum. Precip",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Accumulation",
       "shader": "precip",
       "palette": "precip",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 1.0, 10.0, 50.0],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          50.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -881,14 +1033,27 @@
       "name": "Total Snowfall (10:1)",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 393.701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -898,14 +1063,27 @@
       "name": "1-Hour Snowfall (10:1)",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 393.701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -915,14 +1093,27 @@
       "name": "3-Hour Snowfall (10:1)",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 393.701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -932,14 +1123,27 @@
       "name": "6-Hour Snowfall (10:1)",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 393.701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -949,14 +1153,27 @@
       "name": "24-Hour Snowfall (10:1)",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 393.701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -966,14 +1183,27 @@
       "name": "Total Snowfall",
       "unit": "in",
       "category": "Winter Weather",
+      "subcategory": "Snowfall",
       "shader": "precip",
       "palette": "asnow",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 39.3701,
-        "val_points": [0.0, 1.0, 10.0, 36.0, 150.0],
-        "byte_points": [0, 100, 200, 226, 255]
+        "val_points": [
+          0.0,
+          1.0,
+          10.0,
+          36.0,
+          150.0
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          226,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -983,6 +1213,7 @@
       "name": "Precip Type/Rate",
       "unit": "in/hr",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip & Moisture",
       "shader": "precipType",
       "palette": "prate",
       "suppress_city_overlay": true,
@@ -990,8 +1221,18 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 141.7322834646,
-        "val_points": [0.0, 0.1, 1.0, 2.5],
-        "byte_points": [0, 100, 200, 255]
+        "val_points": [
+          0.0,
+          0.1,
+          1.0,
+          2.5
+        ],
+        "byte_points": [
+          0,
+          100,
+          200,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1001,6 +1242,7 @@
       "name": "Simulated Radar",
       "unit": "dBZ",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip & Moisture",
       "shader": "precipType",
       "palette": "precip",
       "suppress_city_overlay": true,
@@ -1018,13 +1260,32 @@
       "name": "Precipitable Water",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip & Moisture",
       "shader": "precip",
       "palette": "pwat",
       "upscale_2x": false,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0],
-        "byte_points": [0, 32, 64, 96, 128, 160, 192, 255]
+        "val_points": [
+          0.0,
+          0.5,
+          1.0,
+          1.5,
+          2.0,
+          2.5,
+          3.0,
+          4.0
+        ],
+        "byte_points": [
+          0,
+          32,
+          64,
+          96,
+          128,
+          160,
+          192,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1034,14 +1295,59 @@
       "name": "500mb Height & Vort",
       "unit": "10^-5 s^-1",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Vorticity",
       "shader": "precip",
       "palette": "pva",
       "upscale_2x": false,
       "suppress_city_overlay": true,
       "scaling": {
         "mode": "piecewise",
-        "val_points": [0.0, 3.0, 80.0],
-        "byte_points": [0, 30, 107]
+        "val_points": [
+          0.0,
+          3.0,
+          80.0
+        ],
+        "byte_points": [
+          0,
+          30,
+          107
+        ]
+      },
+      "map_style_light": "./config/map_style_light.json",
+      "map_style_dark": "./config/style_dark.json"
+    },
+    "z50_anom": {
+      "id": "z50_anom",
+      "name": "50mb Height Anomaly",
+      "unit": "m",
+      "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Height Anomaly",
+      "shader": "precip",
+      "palette": "z100_anom",
+      "upscale_2x": false,
+      "suppress_city_overlay": true,
+      "scaling": {
+        "mode": "linear",
+        "min_val": -1000.0,
+        "max_val": 1000.0
+      },
+      "map_style_light": "./config/map_style_light.json",
+      "map_style_dark": "./config/style_dark.json"
+    },
+    "z100_anom": {
+      "id": "z100_anom",
+      "name": "100mb Height Anomaly",
+      "unit": "m",
+      "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Height Anomaly",
+      "shader": "precip",
+      "palette": "z100_anom",
+      "upscale_2x": false,
+      "suppress_city_overlay": true,
+      "scaling": {
+        "mode": "linear",
+        "min_val": -1000.0,
+        "max_val": 1000.0
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1051,24 +1357,16 @@
       "name": "500mb Height Anomaly",
       "unit": "m",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Height Anomaly",
       "shader": "precip",
       "palette": "z500_anom",
       "upscale_2x": false,
       "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -500.0, "max_val": 500.0 },
-      "map_style_light": "./config/map_style_light.json",
-      "map_style_dark": "./config/style_dark.json"
-    },
-    "z850_anom": {
-      "id": "z850_anom",
-      "name": "850mb Height Anomaly",
-      "unit": "m",
-      "category": "Upper/Lower Air Dynamics",
-      "shader": "precip",
-      "palette": "z500_anom",
-      "upscale_2x": false,
-      "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -500.0, "max_val": 500.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -500.0,
+        "max_val": 500.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1077,50 +1375,34 @@
       "name": "700mb Height Anomaly",
       "unit": "m",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Height Anomaly",
       "shader": "precip",
       "palette": "z500_anom",
       "upscale_2x": false,
       "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -500.0, "max_val": 500.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -500.0,
+        "max_val": 500.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
-    "z100_anom": {
-      "id": "z100_anom",
-      "name": "100mb Height Anomaly",
+    "z850_anom": {
+      "id": "z850_anom",
+      "name": "850mb Height Anomaly",
       "unit": "m",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Height Anomaly",
       "shader": "precip",
-      "palette": "z100_anom",
+      "palette": "z500_anom",
       "upscale_2x": false,
       "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -1000.0, "max_val": 1000.0 },
-      "map_style_light": "./config/map_style_light.json",
-      "map_style_dark": "./config/style_dark.json"
-    },
-    "z50_anom": {
-      "id": "z50_anom",
-      "name": "50mb Height Anomaly",
-      "unit": "m",
-      "category": "Upper/Lower Air Dynamics",
-      "shader": "precip",
-      "palette": "z100_anom",
-      "upscale_2x": false,
-      "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -1000.0, "max_val": 1000.0 },
-      "map_style_light": "./config/map_style_light.json",
-      "map_style_dark": "./config/style_dark.json"
-    },
-    "w100_anom": {
-      "id": "w100_anom",
-      "name": "100mb Wind Anomaly",
-      "unit": "kts",
-      "category": "Upper/Lower Air Dynamics",
-      "shader": "precip",
-      "palette": "w100_anom",
-      "upscale_2x": false,
-      "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -80.0, "max_val": 80.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -500.0,
+        "max_val": 500.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1129,83 +1411,136 @@
       "name": "50mb Wind Anomaly",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind Anomaly",
       "shader": "precip",
       "palette": "w50_anom",
       "upscale_2x": false,
       "suppress_city_overlay": true,
-      "scaling": { "mode": "linear", "min_val": -80.0, "max_val": 80.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -80.0,
+        "max_val": 80.0
+      },
+      "map_style_light": "./config/map_style_light.json",
+      "map_style_dark": "./config/style_dark.json"
+    },
+    "w100_anom": {
+      "id": "w100_anom",
+      "name": "100mb Wind Anomaly",
+      "unit": "kts",
+      "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind Anomaly",
+      "shader": "precip",
+      "palette": "w100_anom",
+      "upscale_2x": false,
+      "suppress_city_overlay": true,
+      "scaling": {
+        "mode": "linear",
+        "min_val": -80.0,
+        "max_val": 80.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "2t_anom": {
       "id": "2t_anom",
       "name": "2m Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "2t_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -30.0, "max_val": 33.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -30.0,
+        "max_val": 33.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "t850_anom": {
       "id": "t850_anom",
       "name": "850mb Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "t850_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -36.0, "max_val": 36.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -36.0,
+        "max_val": 36.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "t700_anom": {
       "id": "t700_anom",
       "name": "700mb Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "t850_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -36.0, "max_val": 36.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -36.0,
+        "max_val": 36.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "t500_anom": {
       "id": "t500_anom",
       "name": "500mb Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "t850_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -36.0, "max_val": 36.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -36.0,
+        "max_val": 36.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "t100_anom": {
       "id": "t100_anom",
       "name": "100mb Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "t850_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -36.0, "max_val": 36.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -36.0,
+        "max_val": 36.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "t50_anom": {
       "id": "t50_anom",
       "name": "50mb Temp Anomaly",
-      "unit": "°F",
+      "unit": "\u00b0F",
       "category": "Thermodynamics",
+      "subcategory": "Temp Anomaly",
       "shader": "precip",
       "palette": "t850_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -36.0, "max_val": 36.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -36.0,
+        "max_val": 36.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1214,10 +1549,15 @@
       "name": "MSLP Anomaly",
       "unit": "mb",
       "category": "Surface and Precipitation",
+      "subcategory": "Anomaly",
       "shader": "precip",
       "palette": "mslp_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -52.0, "max_val": 52.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -52.0,
+        "max_val": 52.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1226,10 +1566,15 @@
       "name": "PWAT Anomaly",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Anomaly",
       "shader": "precip",
       "palette": "moisture_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -2.0, "max_val": 2.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -2.0,
+        "max_val": 2.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1238,10 +1583,15 @@
       "name": "5-Day Precip Anomaly",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip Anomaly",
       "shader": "precip",
       "palette": "moisture_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -4.0, "max_val": 4.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -4.0,
+        "max_val": 4.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1250,10 +1600,15 @@
       "name": "7-Day Precip Anomaly",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip Anomaly",
       "shader": "precip",
       "palette": "moisture_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -4.0, "max_val": 4.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -4.0,
+        "max_val": 4.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1262,22 +1617,32 @@
       "name": "10-Day Precip Anomaly",
       "unit": "in",
       "category": "Surface and Precipitation",
+      "subcategory": "Precip Anomaly",
       "shader": "precip",
       "palette": "moisture_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -4.0, "max_val": 4.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -4.0,
+        "max_val": 4.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
     "lr700_500_anom": {
       "id": "lr700_500_anom",
       "name": "700-500mb Lapse Rate Anom",
-      "unit": "°C/km",
+      "unit": "\u00b0C/km",
       "category": "Severe Weather",
+      "subcategory": "Anomaly",
       "shader": "precip",
       "palette": "z500_anom",
       "upscale_2x": false,
-      "scaling": { "mode": "linear", "min_val": -4.0, "max_val": 4.0 },
+      "scaling": {
+        "mode": "linear",
+        "min_val": -4.0,
+        "max_val": 4.0
+      },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
     },
@@ -1286,6 +1651,7 @@
       "name": "250mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w250",
       "suppress_city_overlay": true,
@@ -1293,8 +1659,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1304,6 +1690,7 @@
       "name": "300mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w300",
       "suppress_city_overlay": true,
@@ -1311,8 +1698,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1322,6 +1729,7 @@
       "name": "500mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w500",
       "suppress_city_overlay": true,
@@ -1329,8 +1737,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1340,6 +1768,7 @@
       "name": "700mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w700",
       "suppress_city_overlay": true,
@@ -1347,8 +1776,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1358,6 +1807,7 @@
       "name": "850mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w850",
       "suppress_city_overlay": true,
@@ -1365,8 +1815,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1376,6 +1846,7 @@
       "name": "925mb Wind & Height",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Wind & Height",
       "shader": "precip",
       "palette": "w925",
       "suppress_city_overlay": true,
@@ -1383,8 +1854,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1394,6 +1885,7 @@
       "name": "10m Wind",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Surface Wind",
       "shader": "precip",
       "palette": "w10",
       "suppress_city_overlay": true,
@@ -1401,8 +1893,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
@@ -1412,6 +1924,7 @@
       "name": "10m Wind Gust",
       "unit": "kts",
       "category": "Upper/Lower Air Dynamics",
+      "subcategory": "Surface Wind",
       "shader": "precip",
       "palette": "w10",
       "suppress_city_overlay": true,
@@ -1419,8 +1932,28 @@
       "scaling": {
         "mode": "piecewise",
         "unit_multiplier": 1.943844,
-        "val_points": [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0],
-        "byte_points": [0, 40, 75, 110, 145, 180, 210, 235, 255]
+        "val_points": [
+          0.0,
+          50.0,
+          75.0,
+          100.0,
+          125.0,
+          150.0,
+          175.0,
+          200.0,
+          250.0
+        ],
+        "byte_points": [
+          0,
+          40,
+          75,
+          110,
+          145,
+          180,
+          210,
+          235,
+          255
+        ]
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"

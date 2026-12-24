@@ -975,7 +975,25 @@ export function initParameterCategoryBar() {
             return;
         }
 
+        const groups = new Map();
+        const configuredOrder = sharedModelsConfig.subcategories?.[categoryName]
+            || Object.entries(sharedModelsConfig.subcategories || {})
+                .find(([cat]) => cat.toLowerCase() === targetCatLower)?.[1]
+            || [];
+
+        configuredOrder.forEach((subcat) => {
+            groups.set(subcat, []);
+        });
+
         matchingParams.forEach((param) => {
+            const subcat = param.subcategory || 'Other';
+            if (!groups.has(subcat)) {
+                groups.set(subcat, []);
+            }
+            groups.get(subcat).push(param);
+        });
+
+        const createParamButton = (param) => {
             const btn = document.createElement('button');
             btn.className = `model-select-btn ${stateManager.activeParam === param.id ? 'active' : ''}`;
             btn.setAttribute('data-param-id', param.id);
@@ -1091,7 +1109,28 @@ export function initParameterCategoryBar() {
                 }
             });
 
-            paramListContainer.appendChild(btn);
+            return btn;
+        };
+
+        groups.forEach((paramsInGroup, subcatName) => {
+            if (!paramsInGroup || paramsInGroup.length === 0) return;
+
+            const row = document.createElement('div');
+            row.className = 'param-subcat-row';
+
+            const label = document.createElement('span');
+            label.className = 'param-subcat-label';
+            label.textContent = subcatName;
+            row.appendChild(label);
+
+            const pillsWrap = document.createElement('div');
+            pillsWrap.className = 'param-subcat-pills';
+            paramsInGroup.forEach((param) => {
+                pillsWrap.appendChild(createParamButton(param));
+            });
+
+            row.appendChild(pillsWrap);
+            paramListContainer.appendChild(row);
         });
     }
 
