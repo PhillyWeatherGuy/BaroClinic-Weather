@@ -1671,8 +1671,8 @@
       "upscale_2x": false,
       "scaling": {
         "mode": "linear",
-        "min_val": -4.0,
-        "max_val": 4.0
+        "min_val": -10.0,
+        "max_val": 10.0
       },
       "map_style_light": "./config/map_style_light.json",
       "map_style_dark": "./config/style_dark.json"
