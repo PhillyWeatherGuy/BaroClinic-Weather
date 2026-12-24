@@ -355,7 +355,8 @@ export function formatParameterValue(decodedVal, manifest) {
         return `${inhr.toFixed(2)} in/hr`;
     }
 
-    const isTempParam = unit.includes('°') ||
+    const isTempParam = paramId !== 'lr700_500_anom' && (
+        unit.includes('°') ||
         normalizedUnit.includes('fahrenheit') ||
         normalizedUnit.includes('celsius') ||
         normalizedUnit.includes('kelvin') ||
@@ -364,16 +365,34 @@ export function formatParameterValue(decodedVal, manifest) {
         normalizedUnit === 'f' ||
         (paramId.startsWith('t') && !paramId.startsWith('tp')) ||
         paramId === '2t' ||
-        paramId === 'd2m';
+        paramId === 'd2m'
+    );
+
+    if (paramId === 'lr700_500_anom') {
+        const value = isMetric ? decodedVal : decodedVal * 0.5486;
+        return `${value.toFixed(1)}°${isMetric ? 'C/km' : 'F/kft'}`;
+    }
 
     if (isTempParam) {
+        const isAnomaly = paramId.includes('anom');
         let celsius = decodedVal;
-        if (decodedVal > 150) {
+
+        if (isAnomaly) {
+            if (decodedVal > 150) {
+                celsius = decodedVal - 273.15;
+            } else if (normalizedUnit.includes('f')) {
+                celsius = decodedVal * (5 / 9);
+            }
+        } else if (decodedVal > 150) {
             celsius = decodedVal - 273.15;
         } else if (normalizedUnit.includes('f')) {
             celsius = (decodedVal - 32) * (5 / 9);
         }
-        const temperature = isMetric ? celsius : (celsius * (9 / 5)) + 32;
+
+        const temperature = isMetric
+            ? celsius
+            : (isAnomaly && normalizedUnit.includes('f') ? decodedVal : (celsius * (9 / 5)) + 32);
+
         return `${Math.round(temperature)}°${isMetric ? 'C' : 'F'}`;
     }
 

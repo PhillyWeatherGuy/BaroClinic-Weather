@@ -1483,6 +1483,20 @@ function getActiveColorKeySpec() {
         if (isMetric && normUnit === 'in/hr') {
             return `${(v * 25.4).toFixed(0)}`;
         }
+        if (paramId.includes('anom') && (paramId.startsWith('t') || paramId === '2t_anom')) {
+            return `${isMetric ? Math.round(v * (5 / 9)) : Math.round(v)}`;
+        }
+        if (paramId === 'lr700_500_anom') {
+            return `${isMetric
+                ? v.toFixed(1).replace(/\.0$/, '')
+                : (v * 0.5486).toFixed(1).replace(/\.0$/, '')}`;
+        }
+        if (paramId.includes('z') && paramId.includes('anom')) {
+            return `${isMetric ? Math.round(v) : Math.round(v * 3.28084)}`;
+        }
+        if (paramId.includes('w') && paramId.includes('anom')) {
+            return `${isMetric ? Math.round(v * 1.852) : Math.round(v)}`;
+        }
         return `${v}`;
     };
 
@@ -1617,6 +1631,15 @@ function getResolvedUnitLabel() {
     const norm = rawUnit.toLowerCase();
     const paramId = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
 
+    if (paramId === 'lr700_500_anom') {
+        return isMetric ? '°C/km' : '°F/kft';
+    }
+    if (paramId.includes('z') && paramId.includes('anom')) {
+        return isMetric ? 'm' : 'ft';
+    }
+    if (paramId.includes('w') && paramId.includes('anom')) {
+        return isMetric ? 'km/h' : 'kts';
+    }
     if (rawUnit.includes('°') || norm === 'k' || norm === 'c' || norm === 'f' ||
         norm.includes('kelvin') || norm.includes('celsius') || norm.includes('fahrenheit') ||
         paramId === '2t' || paramId === 'd2m') {
@@ -1624,7 +1647,6 @@ function getResolvedUnitLabel() {
     }
     if (norm === 'in' || norm.includes('inch')) return isMetric ? 'mm' : 'in';
     if (norm === 'in/hr') return isMetric ? 'mm/hr' : 'in/hr';
-    return rawUnit;
 }
 
 export function updateLegendOverlay() {
