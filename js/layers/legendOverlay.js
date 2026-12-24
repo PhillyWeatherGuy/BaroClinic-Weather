@@ -1385,9 +1385,9 @@ function getActiveColorKeySpec() {
     const rawUnit = (manifest.unit || paramConfig.unit || '').trim();
     const normUnit = rawUnit.toLowerCase();
 
-    const isTemp = rawUnit.includes('°') || normUnit === 'k' || normUnit === 'c' || normUnit === 'f' ||
+    const isTemp = !paramId.includes('anom') && (rawUnit.includes('°') || normUnit === 'k' || normUnit === 'c' || normUnit === 'f' ||
         normUnit.includes('kelvin') || normUnit.includes('celsius') || normUnit.includes('fahrenheit') ||
-        (paramId.startsWith('t') && !paramId.startsWith('tp')) || paramId === '2t' || paramId === 'd2m';
+        (paramId.startsWith('t') && !paramId.startsWith('tp')) || paramId === '2t' || paramId === 'd2m');
 
     if (isTemp) {
         const minK = Number(scaling?.min_val ?? manifest.min_val ?? manifest.temp_min_k ?? 216.4833);
@@ -1431,7 +1431,31 @@ function getActiveColorKeySpec() {
     } else if (paramId === 'cape') {
         tickValues = [250, 500, 1000, 2000, 3000, 4500, 6000, 8000];
     } else if (paramId.includes('anom')) {
-        tickValues = [-360, -240, -120, 0, 120, 240, 360];
+        if (paramId === 'z500_anom' || paramId === 'z700_anom' || paramId === 'z850_anom') {
+            tickValues = [-360, -240, -120, 0, 120, 240, 360];
+        } else if (paramId === 'z50_anom' || paramId === 'z100_anom') {
+            tickValues = [-800, -600, -400, -200, 0, 200, 400, 600, 800];
+        } else if (paramId === 'lr700_500_anom') {
+            tickValues = [-8, -6, -4, -2, 0, 2, 4, 6, 8];
+        } else {
+            const minV = Number(scaling?.min_val ?? -100);
+            const maxV = Number(scaling?.max_val ?? 100);
+            const absMax = Math.max(Math.abs(minV), Math.abs(maxV));
+            const rawStep = absMax / 4;
+            const mag = Math.pow(10, Math.floor(Math.log10(rawStep || 1)));
+            const norm = rawStep / mag;
+            const niceStep = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+            const ticksOut = [];
+            for (let v = niceStep; v < absMax * 0.98; v += niceStep) {
+                const rounded = Math.round(v * 100) / 100;
+                ticksOut.push(rounded);
+            }
+            tickValues = [
+                ...ticksOut.slice().reverse().map(v => -v),
+                0,
+                ...ticksOut
+            ].filter(v => v >= minV && v <= maxV);
+        }
     } else if (paramId.startsWith('w') || paramId.includes('wind') || paramId.includes('gust')) {
         tickValues = paramId === 'w250' || paramId === 'w300'
             ? [25, 50, 75, 100, 125, 150, 175, 200]
