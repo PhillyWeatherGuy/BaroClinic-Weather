@@ -946,7 +946,8 @@
     display: none;
 }
 
-#param-list-container {
+#param-list-container,
+#model-list-container.has-subcategories {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
@@ -5643,7 +5644,8 @@ body.light-mode .legend-edit-pencil-btn:hover {
         scrollbar-width: none;
     }
 
-    #param-list-container {
+    #param-list-container,
+    #model-list-container.has-subcategories {
         flex-direction: column;
         align-items: stretch;
         gap: 6px;

@@ -296,6 +296,8 @@
       "id": "era5_hurricane_sandyv4",
       "name": "Hurricane Sandy",
       "category": "ERA5",
+      "subcategory": "Hurricanes",
+      "date": "2012-10",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -331,6 +333,8 @@
       "id": "era5_isaias_2020",
       "name": "Hurricane Isaias '20",
       "category": "ERA5",
+      "subcategory": "Hurricanes",
+      "date": "2020-08",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -366,6 +370,8 @@
       "id": "era5_november_gale_75",
       "name": "November Gale of '75",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1975-11",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -401,6 +407,8 @@
       "id": "era5_great_blizzard_1978",
       "name": "Great Blizzard of '78",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1978-01",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -436,6 +444,8 @@
       "id": "era5_ne_blizzard_1978",
       "name": "NE Blizzard of '78",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1978-02",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -471,6 +481,8 @@
       "id": "era5_christmas_storm_89",
       "name": "Carolina Christmas Snowstorm",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1989-12",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -506,6 +518,8 @@
       "id": "era5_superstorm_1993v4",
       "name": "1993 Superstorm",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1993-03",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -541,6 +555,8 @@
       "id": "era5_blizzard_1996",
       "name": "Blizzard of '96",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "1996-01",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -576,6 +592,8 @@
       "id": "era5_blizzard_2013",
       "name": "Blizzard of '13",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "2013-02",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -611,6 +629,8 @@
       "id": "era5_blizzard_2016",
       "name": "Blizzard of '16",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "2016-01",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -646,6 +666,8 @@
       "id": "era5_4easter_2018v2",
       "name": "Four'Easters of '18",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "2018-03",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -681,6 +703,8 @@
       "id": "era5_blizzard_2026",
       "name": "Blizzard of '26",
       "category": "ERA5",
+      "subcategory": "Snowstorms",
+      "date": "2026-01",
       "resolution": "31km",
       "supported_params": [
         "2t",
@@ -712,6 +736,13 @@
         "gust10"
       ]
     }
+  },
+  "model_subcategories": {
+    "ERA5": [
+      "Snowstorms",
+      "Hurricanes",
+      "Severe Weather"
+    ]
   },
   "subcategories": {
     "Surface and Precipitation": [

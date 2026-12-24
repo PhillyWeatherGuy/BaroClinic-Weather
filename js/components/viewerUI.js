@@ -802,6 +802,66 @@ export function initModelCategoryBar() {
             return btn;
         }
 
+        const configuredSubcats = sharedModelsConfig.model_subcategories?.[categoryName]
+            || Object.entries(sharedModelsConfig.model_subcategories || {})
+                .find(([cat]) => cat.toLowerCase() === categoryName.toLowerCase())?.[1]
+            || [];
+        const hasSubcategories = configuredSubcats.length > 0 || matchingModels.some(m => m.subcategory);
+
+        modelListContainer.classList.toggle('has-subcategories', hasSubcategories);
+
+        if (hasSubcategories) {
+            const getEventSortKey = (m) => {
+                if (m.date) {
+                    const parts = String(m.date).split(/[-/]/).map(Number);
+                    const y = parts[0] || 0;
+                    const mo = parts[1] || 0;
+                    const d = parts[2] || 0;
+                    return y * 10000 + mo * 100 + d;
+                }
+                const str = `${m.name || ''} ${m.id || ''}`;
+                const y4 = str.match(/\b(19|20)\d{2}\b/);
+                if (y4) return parseInt(y4[0], 10) * 10000;
+                const y2 = str.match(/'(\d{2})\b/);
+                if (y2) {
+                    const n = parseInt(y2[1], 10);
+                    return (n >= 50 ? 1900 + n : 2000 + n) * 10000;
+                }
+                return Number.MAX_SAFE_INTEGER;
+            };
+
+            const groups = new Map();
+            configuredSubcats.forEach((sc) => groups.set(sc, []));
+            matchingModels.forEach((m) => {
+                const sc = m.subcategory || 'Other';
+                if (!groups.has(sc)) groups.set(sc, []);
+                groups.get(sc).push(m);
+            });
+
+            groups.forEach((modelsInGroup, subcatName) => {
+                if (!modelsInGroup || modelsInGroup.length === 0) return;
+                modelsInGroup.sort((a, b) => getEventSortKey(a) - getEventSortKey(b));
+
+                const row = document.createElement('div');
+                row.className = 'param-subcat-row';
+
+                const label = document.createElement('span');
+                label.className = 'param-subcat-label';
+                label.textContent = subcatName;
+                row.appendChild(label);
+
+                const pillsWrap = document.createElement('div');
+                pillsWrap.className = 'param-subcat-pills';
+                modelsInGroup.forEach((model) => {
+                    pillsWrap.appendChild(createModelButton(model));
+                });
+
+                row.appendChild(pillsWrap);
+                modelListContainer.appendChild(row);
+            });
+            return;
+        }
+
         matchingModels.forEach((model) => {
             if (model.id !== 'aifs_ens' || !Array.isArray(model.variants)) {
                 modelListContainer.appendChild(createModelButton(model));
