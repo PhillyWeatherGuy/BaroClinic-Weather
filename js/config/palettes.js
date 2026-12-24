@@ -1121,7 +1121,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'lr700_500_anom') {
         return Z500_ANOM_PALETTE;
     }
-    if (id === 'w100_anom' || id === 'w50_anom' || id.includes('wind_anom')) {
+    if (id === 'w100_anom' || id === 'w50_anom' || id.startsWith('w') && id.endsWith('_anom')) {
         return WIND_ANOM_PALETTE;
     }
     if (id.includes('anom')) {
