@@ -977,6 +977,21 @@ export const PRECIP_ANOM_PALETTE = createAnomalyPalette(
 
 export const MOISTURE_ANOM_PALETTE = PWAT_ANOM_PALETTE;
 
+const WIND_ANOM_LIGHT = [
+  "#431778", "#431778", "#431778", "#431778", "#431778", "#431778", "#431778", "#431778",
+  "#60309f", "#7d4fbb", "#9a74cf", "#b79ce0",
+  "#37ae39", "#49c749", "#68ca63", "#7ecb76", "#a6d29e",
+  "#1957af", "#2a6ec6", "#478bcb", "#7faece", "#97c6ce",
+  "#ffffff",
+  "#d3ce8f", "#d2c066", "#d2a038", "#d38716", "#d35412", "#d33111",
+  "#bb1b0f", "#a0100e", "#8b0f0c",
+  "#57372e", "#67473e", "#77574e", "#97776f", "#bb9e97", "#c7b6ae",
+  "#d2a6a6", "#cb8786", "#bf6e6f", "#bb5657", "#b34746", "#b0362b",
+  "#872221"
+];
+
+export const WIND_ANOM_PALETTE = createLinearPalette(WIND_ANOM_LIGHT, 256);
+
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
 export const PRATE_PALETTE = createNonLinearPrecipPalette(
@@ -1107,7 +1122,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return Z500_ANOM_PALETTE;
     }
     if (id === 'w100_anom' || id === 'w50_anom' || id.includes('wind_anom')) {
-        return Z500_ANOM_PALETTE;
+        return WIND_ANOM_PALETTE;
     }
     if (id.includes('anom')) {
         return Z500_ANOM_PALETTE;
