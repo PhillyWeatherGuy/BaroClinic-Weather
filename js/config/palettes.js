@@ -994,6 +994,27 @@ const WIND_ANOM_LIGHT = [
 
 export const WIND_ANOM_PALETTE = createLinearPalette(WIND_ANOM_LIGHT, 256);
 
+// 📈 Light Mode 700-500mb Lapse Rate Anomaly Colors (-7 to +7, mapped evenly across -4 to +4 °C/km)
+const LR_ANOM_COLORS = [
+    "#1A052A", // -7 Extreme Shallow
+    "#4A148C", // -6 Severe Inversion
+    "#1D4E89", // -5 Stable
+    "#008080", // -4
+    "#00A878", // -3
+    "#7BC950", // -2
+    "#D9F0A3", // -1
+    "#F7F7F7", //  0 Normal
+    "#FFF275", // +1
+    "#FFB703", // +2 Weak Steep
+    "#FB8500", // +3 Strong Steep
+    "#E63946", // +4
+    "#C9184A", // +5
+    "#800F2F", // +6 Strong Steep
+    "#3D0014"  // +7 Extreme Steep
+];
+
+export const LR_ANOM_PALETTE = createLinearPalette(LR_ANOM_COLORS, 256);
+
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
 export const PRATE_PALETTE = createNonLinearPrecipPalette(
@@ -1121,7 +1142,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return PRECIP_ANOM_PALETTE;
     }
     if (id === 'lr700_500_anom') {
-        return Z500_ANOM_PALETTE;
+        return LR_ANOM_PALETTE;
     }
     if (id === 'w100_anom' || id === 'w50_anom' || id.startsWith('w') && id.endsWith('_anom')) {
         return WIND_ANOM_PALETTE;

@@ -1667,7 +1667,7 @@
       "category": "Severe Weather",
       "subcategory": "Anomaly",
       "shader": "precip",
-      "palette": "z500_anom",
+      "palette": "lr700_500_anom",
       "upscale_2x": false,
       "scaling": {
         "mode": "linear",
