@@ -1581,23 +1581,22 @@ function renderColorKeyCanvas() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const pal = spec.palette;
-    const len = Math.max(1, pal.length);
+    const runs = getColorRuns(spec.palette);
+    const len = Math.max(1, runs.length);
+
     for (let i = 0; i < len; i++) {
         const x0 = Math.floor((i / len) * w);
         const x1 = Math.floor(((i + 1) / len) * w);
-        const segW = x1 - x0;
-        if (segW <= 0) continue;
-        ctx.fillStyle = paletteEntryToCss(pal[i]);
-        ctx.fillRect(x0, 0, segW, h);
+        ctx.fillStyle = runs[i].css;
+        ctx.fillRect(x0, 0, x1 - x0, h);
     }
 
     const tickFont = cbStyle.tickFontFamily || "SFMono-Regular, Menlo, Monaco, Consolas, monospace";
     const tickSize = Number.isFinite(cbStyle.tickFontSize) ? cbStyle.tickFontSize : 10;
     const tickColorStyle = cbStyle.tickColor ? `color: ${cbStyle.tickColor};` : '';
 
-    labelsRow.innerHTML = spec.ticks.map((t) => {
-        const pct = Math.max(2, Math.min(98, t.pos * 100));
+    labelsRow.innerHTML = spec.ticks.map((t, i) => {
+        const pct = ((i + 0.5) / spec.ticks.length) * 100;
         return `<span class="legend-tick-label" style="left: ${pct.toFixed(1)}%; font-family: ${tickFont}; font-size: ${tickSize}px; ${tickColorStyle}">${t.label}</span>`;
     }).join('');
 }
