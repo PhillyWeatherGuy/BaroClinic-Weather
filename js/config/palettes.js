@@ -1003,30 +1003,15 @@ const LR_ANOM_COLORS = [
 ];
 
 function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, saturateFrac = 1.0) {
-    const rgb = hexColors.map((h) => {
-        const clean = h.replace('#', '');
-        return [
-            parseInt(clean.slice(0, 2), 16),
-            parseInt(clean.slice(2, 4), 16),
-            parseInt(clean.slice(4, 6), 16)
-        ];
-    });
-    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
     const center = (numEntries - 1) / 2;
-    const maxStop = rgb.length - 1;
+    const maxStop = hexColors.length - 1;
     const palette = [];
     for (let i = 0; i < numEntries; i++) {
         const rawT = (i - center) / center; // -1..1 across data range (±10)
         const t = Math.max(-1, Math.min(1, rawT / saturateFrac)); // clamp at ±8
         const u = Math.sign(t) * Math.pow(Math.abs(t), gamma);
-        const pos = ((u + 1) / 2) * maxStop;
-        const lo = Math.floor(pos);
-        const hi = Math.min(maxStop, lo + 1);
-        const f = pos - lo;
-        const r = rgb[lo][0] + (rgb[hi][0] - rgb[lo][0]) * f;
-        const g = rgb[lo][1] + (rgb[hi][1] - rgb[lo][1]) * f;
-        const b = rgb[lo][2] + (rgb[hi][2] - rgb[lo][2]) * f;
-        palette.push(`#${toHex(r)}${toHex(g)}${toHex(b)}`);
+        const idx = Math.round(((u + 1) / 2) * maxStop);
+        palette.push(hexColors[Math.max(0, Math.min(maxStop, idx))]);
     }
     return palette;
 }
