@@ -561,10 +561,10 @@ export const W925_PALETTE = createNonLinearPrecipPalette(
 
 // 📈 Dark Mode 700-500mb Lapse Rate Anomaly Colors (±8 scale within ±10 range, discrete no-blend)
 const DARK_LR_ANOM_COLORS = [
-    "#F5D0FE", "#D946EF", "#9333EA", "#3B82F6", "#06B6D4", "#14B8A6",
-    "#10B981", "#4ADE80", "#1E3A2F", "#1E2229", "#3F371D", "#856404",
-    "#D97706", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#F472B6",
-    "#FCE7F3"
+    "#C4B5FD", "#7C5CE6", "#4856D6", "#246EB9", "#19829C", "#1B6E73",
+    "#1D524E", "#1B3B38", "#172826", "#14171D", "#2B2118", "#422F1B",
+    "#5E3F1D", "#854D1E", "#AD531C", "#C44225", "#D1344A", "#E05A7A",
+    "#FBCFE8"
 ];
 
 export const DARK_LR_ANOM_PALETTE = createDivergingPalette(DARK_LR_ANOM_COLORS, 256, 0.65, 8.0 / 10.0);
