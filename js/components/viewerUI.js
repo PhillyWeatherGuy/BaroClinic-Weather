@@ -946,6 +946,45 @@ export function initParameterCategoryBar() {
         });
     };
 
+    function getParamAtmosphereOrder(param) {
+        const name = (param?.name || '').trim();
+        if (/^(2m|10m|surface)\b/i.test(name)) return 2000;
+        const mbMatch = name.match(/^(\d+)mb\b/i);
+        if (mbMatch) return parseInt(mbMatch[1], 10);
+        return null;
+    }
+
+    function formatParamCardParts(param) {
+        const name = (param?.name || '').trim();
+        const mbMatch = name.match(/^(\d+(?:-\d+)?)mb\s+(.+)$/i);
+        if (mbMatch) {
+            return { primary: mbMatch[1], unit: 'mb', secondary: mbMatch[2] };
+        }
+        const prefixMatch = name.match(/^(\d+m|\d+-(?:Hour|Day)|Total)\s+(.+)$/i);
+        if (prefixMatch) {
+            return { primary: prefixMatch[1], unit: '', secondary: prefixMatch[2] };
+        }
+        if (/^MSLP\s+(.+)$/i.test(name)) {
+            return { primary: 'MSLP', unit: '', secondary: name.replace(/^MSLP\s+/i, '') };
+        }
+        if (/^PWAT\s+(.+)$/i.test(name)) {
+            return { primary: 'PWAT', unit: '', secondary: name.replace(/^PWAT\s+/i, '') };
+        }
+        if (/^Precipitable Water$/i.test(name)) {
+            return { primary: 'PWAT', unit: '', secondary: 'Precipitable Water' };
+        }
+        if (/^Precip Type\/Rate$/i.test(name)) {
+            return { primary: 'Precip', unit: '', secondary: 'Type / Rate' };
+        }
+        if (/^Simulated Radar$/i.test(name)) {
+            return { primary: 'Radar', unit: '', secondary: 'Simulated' };
+        }
+        if (/^Surface-Based CAPE$/i.test(name)) {
+            return { primary: 'CAPE', unit: '', secondary: 'Surface-Based' };
+        }
+        return { primary: name, unit: '', secondary: '' };
+    }
+
     function renderCategoryParameters(categoryName) {
         currentParamCategory = categoryName;
         if (!paramListContainer) return;
@@ -995,9 +1034,34 @@ export function initParameterCategoryBar() {
 
         const createParamButton = (param) => {
             const btn = document.createElement('button');
-            btn.className = `model-select-btn ${stateManager.activeParam === param.id ? 'active' : ''}`;
+            btn.className = `model-select-btn param-card-btn ${stateManager.activeParam === param.id ? 'active' : ''}`;
             btn.setAttribute('data-param-id', param.id);
-            btn.textContent = param.name;
+            btn.setAttribute('title', param.name);
+
+            const { primary, unit, secondary } = formatParamCardParts(param);
+            const top = document.createElement('span');
+            top.className = 'param-card-top';
+
+            const primaryEl = document.createElement('span');
+            primaryEl.className = 'param-card-primary';
+            primaryEl.textContent = primary;
+            top.appendChild(primaryEl);
+
+            if (unit) {
+                const unitEl = document.createElement('span');
+                unitEl.className = 'param-card-unit';
+                unitEl.textContent = unit;
+                top.appendChild(unitEl);
+            }
+
+            btn.appendChild(top);
+
+            if (secondary) {
+                const subEl = document.createElement('span');
+                subEl.className = 'param-card-sub';
+                subEl.textContent = secondary;
+                btn.appendChild(subEl);
+            }
 
             btn.addEventListener('click', async () => {
                 document.querySelectorAll('#param-list-container .model-select-btn').forEach(b => b.classList.remove('active'));
@@ -1123,9 +1187,18 @@ export function initParameterCategoryBar() {
             label.textContent = subcatName;
             row.appendChild(label);
 
+            const sortedParams = [...paramsInGroup].sort((a, b) => {
+                const oa = getParamAtmosphereOrder(a);
+                const ob = getParamAtmosphereOrder(b);
+                if (oa !== null && ob !== null) return ob - oa;
+                if (oa !== null) return -1;
+                if (ob !== null) return 1;
+                return 0;
+            });
+
             const pillsWrap = document.createElement('div');
             pillsWrap.className = 'param-subcat-pills';
-            paramsInGroup.forEach((param) => {
+            sortedParams.forEach((param) => {
                 pillsWrap.appendChild(createParamButton(param));
             });
 
