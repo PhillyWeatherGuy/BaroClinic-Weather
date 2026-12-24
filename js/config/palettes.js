@@ -994,26 +994,43 @@ const WIND_ANOM_LIGHT = [
 
 export const WIND_ANOM_PALETTE = createLinearPalette(WIND_ANOM_LIGHT, 256);
 
-// 📈 Light Mode 700-500mb Lapse Rate Anomaly Colors (-7 to +7, mapped evenly across -4 to +4 °C/km)
+// 📈 Light Mode 700-500mb Lapse Rate Anomaly Colors (±8 scale, ramps up slightly quicker than linear)
 const LR_ANOM_COLORS = [
-    "#1A052A", // -7 Extreme Shallow
-    "#4A148C", // -6 Severe Inversion
-    "#1D4E89", // -5 Stable
-    "#008080", // -4
-    "#00A878", // -3
-    "#7BC950", // -2
-    "#D9F0A3", // -1
-    "#F7F7F7", //  0 Normal
-    "#FFF275", // +1
-    "#FFB703", // +2 Weak Steep
-    "#FB8500", // +3 Strong Steep
-    "#E63946", // +4
-    "#C9184A", // +5
-    "#800F2F", // +6 Strong Steep
-    "#3D0014"  // +7 Extreme Steep
+    "#0D021A", "#3B0764", "#6B21A8", "#1E3A8A", "#0284C7", "#0D9488",
+    "#10B981", "#84CC16", "#D9F99D", "#F7F7F7", "#FEF08A", "#FACC15",
+    "#F59E0B", "#F97316", "#EF4444", "#DC2626", "#BE185D", "#831843",
+    "#2E0211"
 ];
 
-export const LR_ANOM_PALETTE = createLinearPalette(LR_ANOM_COLORS, 256);
+function createDivergingPalette(hexColors, numEntries = 256, gamma = 1.0) {
+    const rgb = hexColors.map((h) => {
+        const clean = h.replace('#', '');
+        return [
+            parseInt(clean.slice(0, 2), 16),
+            parseInt(clean.slice(2, 4), 16),
+            parseInt(clean.slice(4, 6), 16)
+        ];
+    });
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    const center = (numEntries - 1) / 2;
+    const maxStop = rgb.length - 1;
+    const palette = [];
+    for (let i = 0; i < numEntries; i++) {
+        const t = (i - center) / center; // -1..1
+        const u = Math.sign(t) * Math.pow(Math.abs(t), gamma);
+        const pos = ((u + 1) / 2) * maxStop;
+        const lo = Math.floor(pos);
+        const hi = Math.min(maxStop, lo + 1);
+        const f = pos - lo;
+        const r = rgb[lo][0] + (rgb[hi][0] - rgb[lo][0]) * f;
+        const g = rgb[lo][1] + (rgb[hi][1] - rgb[lo][1]) * f;
+        const b = rgb[lo][2] + (rgb[hi][2] - rgb[lo][2]) * f;
+        palette.push(`#${toHex(r)}${toHex(g)}${toHex(b)}`);
+    }
+    return palette;
+}
+
+export const LR_ANOM_PALETTE = createDivergingPalette(LR_ANOM_COLORS, 256, 0.65);
 
 const PRATE_BYTE_POINTS = [11, 22, 33, 44, 55, 66, 77, 89, 100, 111, 122, 133, 144, 155, 166, 177, 188, 199, 210, 221, 232, 244, 255];
 
