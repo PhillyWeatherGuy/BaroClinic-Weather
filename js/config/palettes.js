@@ -913,6 +913,41 @@ Color: 50.9 198 163 194
 Color: 50.9999 198 163 194
 `;
 
+const RAW_IVT = `
+Color: 20 235 235 235
+Color: 30 225 225 225
+Color: 40 200 200 200
+Color: 50 175 175 175
+Color: 60 140 140 140
+Color: 80 91 150 197
+Color: 100 42 159 255
+Color: 125 42 182 255
+Color: 150 42 204 255
+Color: 175 54 248 235
+Color: 200 90 255 198
+Color: 225 126 255 162
+Color: 250 162 255 126
+Color: 300 235 255 54
+Color: 350 255 219 42
+Color: 400 255 178 42
+Color: 450 255 137 42
+Color: 500 255 95 42
+Color: 550 250 53 42
+Color: 600 199 42 42
+Color: 700 148 42 42
+Color: 800 153 0 0
+Color: 900 153 0 102
+Color: 1000 153 0 153
+Color: 1250 204 0 255
+Color: 1500 255 0 255
+Color: 1750 235 44 235
+Color: 2000 215 88 215
+Color: 2500 195 131 195
+`;
+
+export const IVT_PALETTE = generateGrLevelxPalette(RAW_IVT, 20, 2700, 256);
+IVT_PALETTE[0] = 'transparent';
+
 export const T2M_ANOM_PALETTE = generateGrLevelxPalette(RAW_T2M_ANOM, -30.0, 33.0, 256);
 export const T850_ANOM_PALETTE = generateGrLevelxPalette(RAW_T850_ANOM, -36.0, 36.0, 256);
 export const MSLP_ANOM_PALETTE = generateGrLevelxPalette(RAW_MSLP_ANOM, -52.0, 52.0, 256);
@@ -1170,6 +1205,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'pwat' || id.includes('pwat') || id === 'tcwv') {
         return PWAT_PALETTE;
+    }
+    if (id === 'ivt') {
+        return IVT_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;

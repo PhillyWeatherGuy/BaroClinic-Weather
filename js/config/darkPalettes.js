@@ -339,6 +339,41 @@ function generateGrLevelxPalette(rawText, minVal, maxVal, numEntries = 256) {
     return palette;
 }
 
+const RAW_IVT_DARK = `
+Color: 20 22 22 34
+Color: 30 25 27 48
+Color: 40 27 33 66
+Color: 50 29 43 92
+Color: 60 31 58 138
+Color: 80 26 79 165
+Color: 100 21 101 192
+Color: 125 16 124 201
+Color: 150 10 148 209
+Color: 175 36 176 213
+Color: 200 63 203 216
+Color: 225 123 227 222
+Color: 250 85 23 127
+Color: 300 120 24 154
+Color: 350 156 23 158
+Color: 400 177 45 147
+Color: 450 196 66 138
+Color: 500 216 87 107
+Color: 550 227 103 89
+Color: 600 238 123 73
+Color: 700 248 149 64
+Color: 800 247 174 56
+Color: 900 245 200 48
+Color: 1000 242 225 40
+Color: 1250 240 249 33
+Color: 1500 245 251 99
+Color: 1750 249 252 160
+Color: 2000 252 253 208
+Color: 2500 255 255 255
+`;
+
+export const IVT_DARK_PALETTE = generateGrLevelxPalette(RAW_IVT_DARK, 20, 2700, 256);
+IVT_DARK_PALETTE[0] = 'transparent';
+
 const RAW_T850_ANOM_DARK = `
 Color: -35.694 230 254 246
 Color: -34.11018 230 254 246
@@ -575,6 +610,9 @@ export const DARK_LR_ANOM_PALETTE = createDivergingPalette(DARK_LR_ANOM_COLORS, 
  */
 export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
+    if (id === 'ivt') {
+        return IVT_DARK_PALETTE;
+    }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
     }
