@@ -1447,6 +1447,10 @@ function getActiveColorKeySpec() {
         tickValues = [0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
     } else if (paramId === 'ivt') {
         tickValues = [20, 100, 200, 400, 600, 800, 1000, 1500, 2000, 2500];
+    } else if (paramId === 'mt_1000_700' || paramId === 'mt_850_500') {
+        tickValues = [100, 250, 500, 750, 1000, 1250, 1500, 1750];
+    } else if (paramId === 'mt_850_700' || paramId === 'mt_700_500') {
+        tickValues = [50, 150, 300, 450, 600, 750, 900, 1050];
     } else if (paramId === 'pva' || paramId.includes('vort') || paramId === 'vo' || paramId.startsWith('vo')) {
         tickValues = [2, 5, 10, 15, 20, 30, 45, 60];
     } else if (paramId === 'cape') {

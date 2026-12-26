@@ -374,6 +374,16 @@ Color: 2500 255 255 255
 export const IVT_DARK_PALETTE = generateGrLevelxPalette(RAW_IVT_DARK, 20, 2700, 256);
 IVT_DARK_PALETTE[0] = 'transparent';
 
+function scaleRawPalette(rawText, factor) {
+    return rawText.replace(/(Color:\s*)([\d.-]+)/g, (_, prefix, num) => `${prefix}${(Number(num) * factor).toFixed(2)}`);
+}
+
+export const MT_DEEP_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 2000 / 2700), 0, 2000, 256);
+MT_DEEP_DARK_PALETTE[0] = 'transparent';
+
+export const MT_MID_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 1200 / 2700), 0, 1200, 256);
+MT_MID_DARK_PALETTE[0] = 'transparent';
+
 const RAW_T850_ANOM_DARK = `
 Color: -35.694 230 254 246
 Color: -34.11018 230 254 246
@@ -612,6 +622,12 @@ export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
     if (id === 'ivt') {
         return IVT_DARK_PALETTE;
+    }
+    if (id === 'mt_1000_700' || id === 'mt_850_500') {
+        return MT_DEEP_DARK_PALETTE;
+    }
+    if (id === 'mt_850_700' || id === 'mt_700_500') {
+        return MT_MID_DARK_PALETTE;
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;

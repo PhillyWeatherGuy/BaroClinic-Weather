@@ -948,6 +948,16 @@ Color: 2500 195 131 195
 export const IVT_PALETTE = generateGrLevelxPalette(RAW_IVT, 20, 2700, 256);
 IVT_PALETTE[0] = 'transparent';
 
+function scaleRawPalette(rawText, factor) {
+    return rawText.replace(/(Color:\s*)([\d.-]+)/g, (_, prefix, num) => `${prefix}${(Number(num) * factor).toFixed(2)}`);
+}
+
+export const MT_DEEP_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT, 2000 / 2700), 0, 2000, 256);
+MT_DEEP_PALETTE[0] = 'transparent';
+
+export const MT_MID_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT, 1200 / 2700), 0, 1200, 256);
+MT_MID_PALETTE[0] = 'transparent';
+
 export const T2M_ANOM_PALETTE = generateGrLevelxPalette(RAW_T2M_ANOM, -30.0, 33.0, 256);
 export const T850_ANOM_PALETTE = generateGrLevelxPalette(RAW_T850_ANOM, -36.0, 36.0, 256);
 export const MSLP_ANOM_PALETTE = generateGrLevelxPalette(RAW_MSLP_ANOM, -52.0, 52.0, 256);
@@ -1208,6 +1218,12 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'ivt') {
         return IVT_PALETTE;
+    }
+    if (id === 'mt_1000_700' || id === 'mt_850_500') {
+        return MT_DEEP_PALETTE;
+    }
+    if (id === 'mt_850_700' || id === 'mt_700_500') {
+        return MT_MID_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;
