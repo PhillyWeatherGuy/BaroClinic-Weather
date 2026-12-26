@@ -4,6 +4,7 @@ import {
     TEMP_PALETTE as LIGHT_TEMP_PALETTE, 
     TEMP_2M_PALETTE as LIGHT_TEMP_2M_PALETTE,
     createDivergingPalette,
+    createStoppedPalette,
     getPaletteForParameter as getLightPalette
 } from './palettes.js';
 import { DYNAMIC_TROPOPAUSE_DARK_PALETTE } from './dynamicTropopausePalettes.js';
@@ -384,6 +385,24 @@ MT_DEEP_DARK_PALETTE[0] = 'transparent';
 export const MT_MID_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 1200 / 2700), 0, 1200, 256);
 MT_MID_DARK_PALETTE[0] = 'transparent';
 
+const RH_SCALE_DARK = [
+    [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
+    [8, "#554235"], [10, "#6b4a33"], [12, "#785336"], [14, "#865c3a"],
+    [16, "#93653d"], [18, "#976940"], [20, "#906640"], [22, "#8a6342"],
+    [24, "#846042"], [26, "#7d5d44"], [28, "#755942"], [30, "#6c533f"],
+    [32, "#634d3c"], [34, "#594638"], [36, "#504035"], [38, "#463a31"],
+    [40, "#3d342e"], [42, "#39322e"], [44, "#35312d"], [46, "#322f2d"],
+    [48, "#2e2d2d"], [50, "#2a2c2c"], [52, "#262a2c"], [54, "#2a3230"],
+    [56, "#2d3a34"], [58, "#304139"], [60, "#34493d"], [62, "#3c5847"],
+    [64, "#446652"], [66, "#4c755c"], [68, "#548466"], [70, "#4e8977"],
+    [72, "#488e87"], [74, "#429398"], [76, "#3f93a4"], [78, "#3f8cae"],
+    [80, "#3f86b6"], [82, "#3f7fc0"], [84, "#4279c5"], [86, "#4872c7"],
+    [88, "#4f6cc9"], [90, "#5565cb"], [92, "#615fcb"], [94, "#725aca"],
+    [96, "#8455c8"], [98, "#a268d7"], [100, "#c07ae6"]
+];
+
+export const RH_DARK_PALETTE = createStoppedPalette(RH_SCALE_DARK, 0, 100, 256);
+
 const RAW_T850_ANOM_DARK = `
 Color: -35.694 230 254 246
 Color: -34.11018 230 254 246
@@ -628,6 +647,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'mt_850_700' || id === 'mt_700_500') {
         return MT_MID_DARK_PALETTE;
+    }
+    if (id === 'rh' || /^rh\d+$/.test(id) || id.includes('rh_') || id.includes('humidity')) {
+        return RH_DARK_PALETTE;
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;

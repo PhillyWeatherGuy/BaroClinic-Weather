@@ -958,6 +958,56 @@ MT_DEEP_PALETTE[0] = 'transparent';
 export const MT_MID_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT, 1200 / 2700), 0, 1200, 256);
 MT_MID_PALETTE[0] = 'transparent';
 
+export function createStoppedPalette(stops, minVal = 0, maxVal = 100, numEntries = 256) {
+    const sorted = [...stops].sort((a, b) => a[0] - b[0]);
+    const palette = [];
+    for (let i = 0; i < numEntries; i++) {
+        const v = minVal + (i / (numEntries - 1)) * (maxVal - minVal);
+        if (v <= sorted[0][0]) {
+            palette.push(sorted[0][1]);
+            continue;
+        }
+        if (v >= sorted[sorted.length - 1][0]) {
+            palette.push(sorted[sorted.length - 1][1]);
+            continue;
+        }
+        let color = sorted[0][1];
+        for (let j = 0; j < sorted.length - 1; j++) {
+            if (v >= sorted[j][0] && v < sorted[j + 1][0]) {
+                color = sorted[j][1];
+                break;
+            }
+        }
+        palette.push(color);
+    }
+    return palette;
+}
+
+const RH_SCALE = [
+    [0, "#461635"], [0.25, "#531838"], [0.5, "#611B3C"], [0.75, "#6E1D3F"],
+    [1, "#7C1F43"], [1.25, "#8A2146"], [1.5, "#972548"], [1.75, "#A32A48"],
+    [2, "#AF2E49"], [2.6, "#BC344A"], [3.2, "#C8394B"], [3.8, "#D1464C"],
+    [4.4, "#D7544E"], [5, "#DE6150"], [5.8, "#E46D52"], [6.6, "#EA7853"],
+    [7.4, "#EE8456"], [8.2, "#F0905B"], [9, "#F29D61"], [10.5, "#F4AA69"],
+    [12, "#F5B571"], [13.5, "#F5BF7C"], [15, "#F5C889"], [16.5, "#F4CF95"],
+    [18, "#F4D6A0"], [20.67, "#F4DCAB"], [23.33, "#F3E0B0"], [26, "#F3E3B8"],
+    [28.67, "#F4E5BF"], [31.33, "#F4E7C8"], [34, "#F4E9CF"], [37.33, "#F4ECD7"],
+    [40.67, "#F5EEDB"], [44, "#F6F0E0"], [47.33, "#F7F2E3"], [50.67, "#F9F4E8"],
+    [54, "#FAF7ED"], [55.5, "transparent"], [60, "#E6F6DD"], [61.89, "#D8F1CE"],
+    [63.78, "#CBECC1"], [65.67, "#BFE9B4"], [67.56, "#B3E4AD"], [69.44, "#A7E0AA"],
+    [71.33, "#9ADCA9"], [73.22, "#8ED8A8"], [75.11, "#88D3AC"], [77, "#7BCCAC"],
+    [78.5, "#6CC5AB"], [80, "#5FBFAE"], [81.5, "#59BDB5"], [83, "#54BBBC"],
+    [84.5, "#4FB8C4"], [86, "#4CB1CB"], [86.86, "#4CA9D2"], [87.71, "#4DA1D8"],
+    [88.57, "#5098DC"], [89.43, "#538DDA"], [90.29, "#5582D8"], [91.14, "#5575D5"],
+    [92, "#5D6DD2"], [92.67, "#6666CE"], [93.33, "#6D5FCB"], [94, "#7457C8"],
+    [94.67, "#7E53C8"], [95.33, "#884EC8"], [96, "#9247C9"], [96.5, "#9E47C8"],
+    [97, "#AB48C7"], [97.5, "#B94AC5"], [98, "#C74CC4"], [98.5, "#D157C5"],
+    [98.72, "#DC63C5"], [98.93, "#E76FC6"], [99.15, "#EF81CB"], [99.37, "#F497D6"],
+    [99.58, "#F8ADDF"], [99.8, "#FBC3EA"]
+];
+
+export const RH_PALETTE = createStoppedPalette(RH_SCALE, 0, 100, 256);
+
 export const T2M_ANOM_PALETTE = generateGrLevelxPalette(RAW_T2M_ANOM, -30.0, 33.0, 256);
 export const T850_ANOM_PALETTE = generateGrLevelxPalette(RAW_T850_ANOM, -36.0, 36.0, 256);
 export const MSLP_ANOM_PALETTE = generateGrLevelxPalette(RAW_MSLP_ANOM, -52.0, 52.0, 256);
@@ -1224,6 +1274,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'mt_850_700' || id === 'mt_700_500') {
         return MT_MID_PALETTE;
+    }
+    if (id === 'rh' || /^rh\d+$/.test(id) || id.includes('rh_') || id.includes('humidity')) {
+        return RH_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;
