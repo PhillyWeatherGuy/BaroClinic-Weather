@@ -6,6 +6,7 @@ import {
     createDivergingPalette,
     getPaletteForParameter as getLightPalette
 } from './palettes.js';
+import { DYNAMIC_TROPOPAUSE_DARK_PALETTE } from './dynamicTropopausePalettes.js';
 
 export const TEMP_PALETTE = LIGHT_TEMP_PALETTE;
 export const TEMP_2M_PALETTE = LIGHT_TEMP_2M_PALETTE;
@@ -574,6 +575,9 @@ export const DARK_LR_ANOM_PALETTE = createDivergingPalette(DARK_LR_ANOM_COLORS, 
  */
 export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
+    if (id === 'theta_2pvu') {
+        return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
+    }
     if (id === '2t' || id === '2d' || id === 'feels_like') {
         return TEMP_2M_PALETTE;
     }

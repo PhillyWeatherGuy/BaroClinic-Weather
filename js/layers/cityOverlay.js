@@ -355,6 +355,8 @@ export function formatParameterValue(decodedVal, manifest) {
         return `${inhr.toFixed(2)} in/hr`;
     }
 
+    if (paramId === 'theta_2pvu') return `${decodedVal.toFixed(1)} K`;
+
     const isTempParam = paramId !== 'lr700_500_anom' && (
         unit.includes('°') ||
         normalizedUnit.includes('fahrenheit') ||

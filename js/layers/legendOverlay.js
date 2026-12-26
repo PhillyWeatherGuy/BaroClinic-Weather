@@ -1385,6 +1385,18 @@ function getActiveColorKeySpec() {
     const rawUnit = (manifest.unit || paramConfig.unit || '').trim();
     const normUnit = rawUnit.toLowerCase();
 
+    if (paramId === 'theta_2pvu') {
+        const values = [270, 285, 300, 315, 330, 345, 360, 375, 390.6];
+        return {
+            type: 'gradient',
+            palette: palette256,
+            ticks: values.map((value) => ({
+                pos: (value - 270) / 120.6,
+                label: `${value}`
+            }))
+        };
+    }
+
     const isTemp = !paramId.includes('anom') && (rawUnit.includes('°') || normUnit === 'k' || normUnit === 'c' || normUnit === 'f' ||
         normUnit.includes('kelvin') || normUnit.includes('celsius') || normUnit.includes('fahrenheit') ||
         (paramId.startsWith('t') && !paramId.startsWith('tp')) || paramId === '2t' || paramId === 'd2m');
@@ -1632,6 +1644,7 @@ function getResolvedUnitLabel() {
     const norm = rawUnit.toLowerCase();
     const paramId = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
 
+    if (paramId === 'theta_2pvu') return 'K';
     if (paramId === 'lr700_500_anom') {
         return isMetric ? '°C/km' : '°F/kft';
     }

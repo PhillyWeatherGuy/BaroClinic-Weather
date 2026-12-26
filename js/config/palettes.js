@@ -1,4 +1,5 @@
 import { stateManager } from '../core/stateManager.js';
+import { DYNAMIC_TROPOPAUSE_PALETTE } from './dynamicTropopausePalettes.js';
 
 export function valueToFahrenheit(val, unit = '') {
     if (val === undefined || isNaN(val)) return 0;
@@ -1121,6 +1122,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     const active = (stateManager.activeParam || stateManager.paramConfig?.id || '').toLowerCase();
     if (id === '2t' || id === '2d' || id === 'feels_like' || (id === 'temp' && (active === '2t' || !active))) {
         return TEMP_2M_PALETTE;
+    }
+    if (id === 'theta_2pvu') {
+        return DYNAMIC_TROPOPAUSE_PALETTE;
     }
     if (id === 'prate') {
         return PRATE_PALETTE;
