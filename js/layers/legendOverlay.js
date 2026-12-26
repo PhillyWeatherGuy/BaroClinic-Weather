@@ -1420,13 +1420,15 @@ function getActiveColorKeySpec() {
         tickValues = [0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 4.0];
     } else if (paramId === 'asnow_1h' || paramId === 'asnow_3h' || paramId === 'asnow1hr3') {
         tickValues = [0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8];
-    } else if (paramId.startsWith('asnow') || paramId.includes('snow') || paramId === 'sf') {
+    } else if (paramId.startsWith('asnow') || paramId.includes('snow') || paramId.startsWith('kuchera') || paramId.startsWith('sdepth') || paramId === 'sf') {
         tickValues = [0.5, 2, 4, 6, 10, 15, 20, 30, 48];
+    } else if (paramId.startsWith('fzra')) {
+        tickValues = [0.1, 0.5, 1, 2, 4];
     } else if (paramId.startsWith('tp') || paramId.includes('precip')) {
         tickValues = [0.05, 0.25, 0.5, 1, 2, 4, 8, 12, 20];
     } else if (paramId === 'pwat' || paramId === 'tcwv') {
         tickValues = [0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
-    } else if (paramId === 'pva' || paramId.includes('vort') || paramId === 'vo') {
+    } else if (paramId === 'pva' || paramId.includes('vort') || paramId === 'vo' || paramId.startsWith('vo')) {
         tickValues = [2, 5, 10, 15, 20, 30, 45, 60];
     } else if (paramId === 'cape') {
         tickValues = [250, 500, 1000, 2000, 3000, 4500, 6000, 8000];

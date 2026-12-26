@@ -574,7 +574,7 @@ export const DARK_LR_ANOM_PALETTE = createDivergingPalette(DARK_LR_ANOM_COLORS, 
  */
 export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
-    if (id === '2t') {
+    if (id === '2t' || id === '2d' || id === 'feels_like') {
         return TEMP_2M_PALETTE;
     }
     if (id === 'prate') {
@@ -583,10 +583,10 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'asnow_1h' || id === 'asnow_3h' || id === 'asnow1hr3') {
         return ASNOW1HR3_PALETTE;
     }
-    if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id === 'sf') {
+    if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id.startsWith('kuchera') || id.startsWith('sdepth') || id === 'sf') {
         return ASNOW_PALETTE;
     }
-    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom') {
+    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom' || id === 't10_anom') {
         return T850_ANOM_DARK_PALETTE;
     }
     if (id === 'w100_anom' || id === 'w50_anom' || (id.startsWith('w') && id.endsWith('_anom'))) {
@@ -616,13 +616,13 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'pwat' || id.includes('pwat') || id === 'tcwv') {
         return PWAT_PALETTE;
     }
-    if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
+    if (id === 'pva' || id.includes('pva') || id === 'vo' || id.startsWith('vo') || id.includes('vort')) {
         return PVA_PALETTE;
     }
     if (id === 'w250' || id === 'w300') {
         return W250_PALETTE;
     }
-    if (id === 'w500') {
+    if (id === 'w500' || id === 'w100' || id === 'w50' || id === 'w10_mb' || id === 'z500') {
         return W500_PALETTE;
     }
     if (id === 'w700' || id === 'w850') {
@@ -631,7 +631,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'cape') {
         return CAPE_PALETTE;
     }
-    if (id === 'w925' || id === 'gust10') {
+    if (id === 'w925' || id === 'gust10' || id === 'max_gust10') {
         return W925_PALETTE;
     }
     if (id.includes('wind')) {

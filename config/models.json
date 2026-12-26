@@ -847,6 +847,7 @@
     ],
     "Winter Weather": [
       "Snowfall",
+      "Kuchera Ratio",
       "Snow Depth",
       "Freezing Rain"
     ]
@@ -2127,10 +2128,10 @@
     "sepv_700_500": {"id":"sepv_700_500","name":"700-500mb Sat. EPV","unit":"PVU","category":"Upper/Lower Air Dynamics","subcategory":"Potential Vorticity","shader":"precip","scaling":{"mode":"linear","min_val":-8,"max_val":8}},
     "sepv_850_700": {"id":"sepv_850_700","name":"850-700mb Sat. EPV","unit":"PVU","category":"Upper/Lower Air Dynamics","subcategory":"Potential Vorticity","shader":"precip","scaling":{"mode":"linear","min_val":-8,"max_val":8}},
     "asnow_48h": {"id":"asnow_48h","name":"48-Hour Accumulated Snowfall","unit":"in","category":"Winter Weather","subcategory":"Snowfall","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":393.701,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
-    "kuchera": {"id":"kuchera","name":"Total Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Snowfall","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
-    "kuchera_6h": {"id":"kuchera_6h","name":"6-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Snowfall","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
-    "kuchera_24h": {"id":"kuchera_24h","name":"24-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Snowfall","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
-    "kuchera_48h": {"id":"kuchera_48h","name":"48-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Snowfall","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
+    "kuchera": {"id":"kuchera","name":"Total Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Kuchera Ratio","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
+    "kuchera_6h": {"id":"kuchera_6h","name":"6-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Kuchera Ratio","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
+    "kuchera_24h": {"id":"kuchera_24h","name":"24-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Kuchera Ratio","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
+    "kuchera_48h": {"id":"kuchera_48h","name":"48-Hour Snowfall (Kuchera)","unit":"in","category":"Winter Weather","subcategory":"Kuchera Ratio","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
     "sdepth": {"id":"sdepth","name":"Total Snow Depth Change","unit":"in","category":"Winter Weather","subcategory":"Snow Depth","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
     "sdepth_6h": {"id":"sdepth_6h","name":"6-Hour Snow Depth Change","unit":"in","category":"Winter Weather","subcategory":"Snow Depth","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},
     "sdepth_24h": {"id":"sdepth_24h","name":"24-Hour Snow Depth Change","unit":"in","category":"Winter Weather","subcategory":"Snow Depth","shader":"precip","scaling":{"mode":"piecewise","unit_multiplier":1,"val_points":[0,1,10,36,150],"byte_points":[0,100,200,226,255]}},

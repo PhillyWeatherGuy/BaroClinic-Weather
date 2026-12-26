@@ -1111,7 +1111,7 @@ export const W10_PALETTE = createNonLinearPrecipPalette(
 export function getPaletteForParameter(paramId, manifest = null) {
     const id = (paramId || '').toLowerCase();
     const active = (stateManager.activeParam || stateManager.paramConfig?.id || '').toLowerCase();
-    if (id === '2t' || (id === 'temp' && (active === '2t' || !active))) {
+    if (id === '2t' || id === '2d' || id === 'feels_like' || (id === 'temp' && (active === '2t' || !active))) {
         return TEMP_2M_PALETTE;
     }
     if (id === 'prate') {
@@ -1120,13 +1120,13 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'asnow_1h' || id === 'asnow_3h' || id === 'asnow1hr3') {
         return ASNOW1HR3_PALETTE;
     }
-    if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id === 'sf') {
+    if (id === 'asnow' || id.startsWith('asnow') || id.includes('snow') || id.startsWith('kuchera') || id.startsWith('sdepth') || id === 'sf') {
         return ASNOW_PALETTE;
     }
     if (id === '2t_anom') {
         return T2M_ANOM_PALETTE;
     }
-    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom') {
+    if (id === 't850_anom' || id === 't700_anom' || id === 't500_anom' || id === 't100_anom' || id === 't50_anom' || id === 't10_anom') {
         return T850_ANOM_PALETTE;
     }
     if (id === 'mslp_anom') {
@@ -1162,17 +1162,23 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;
     }
+    if (id === 'vo700' || id === 'vo850') {
+        return PVA_PALETTE;
+    }
     if (id === 'w250' || id === 'w300') {
         return W250_PALETTE;
     }
-    if (id === 'w500' || id === 'w700') {
+    if (id === 'w500' || id === 'w700' || id === 'w100' || id === 'w50' || id === 'w10_mb' || id === 'z500') {
         return W500_PALETTE;
     }
     if (id === 'w850' || id === 'w925') {
         return W850_PALETTE;
     }
-    if (id === 'w10' || id === 'gust10'){
+    if (id === 'w10' || id === 'gust10' || id === 'max_gust10'){
         return W10_PALETTE;
+    }
+    if (id.startsWith('fzra')) {
+        return FRZR_PALETTE;
     }
     if (id === 'cape'){
         return CAPE_PALETTE;
