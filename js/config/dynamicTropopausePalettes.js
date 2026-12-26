@@ -38,13 +38,13 @@ df3963dc3367d82e6bd42a6ecd296ec6286ebf276eb8266eb1266eaa256ea3246e9c236e
 1b0c27190c24170b22150a20140a1e12091b1009190e08170d08140b0712
 `;
 
-function createPalette(rgbText, belowColor) {
+function createPalette(rgbText, belowColor, minVal = 170, maxVal = 550) {
     const rgb = rgbText.replace(/\s/g, '');
     const colorCount = rgb.length / 6;
     if (colorCount !== 202) throw new Error(`Expected 202 dynamic-tropopause colors, got ${colorCount}`);
 
     return Array.from({ length: 256 }, (_, index) => {
-        const value = 270 + (index / 255) * 120.6;
+        const value = minVal + (index / 255) * (maxVal - minVal);
         if (value < 270) return belowColor;
         const stop = Math.min(colorCount - 1, Math.floor((value - 270) / 0.6 + 1e-9));
         return `#${rgb.slice(stop * 6, stop * 6 + 6)}`;

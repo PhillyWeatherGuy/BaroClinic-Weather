@@ -1386,10 +1386,15 @@ function getActiveColorKeySpec() {
     const normUnit = rawUnit.toLowerCase();
 
     if (paramId === 'theta_2pvu') {
+        const minVal = Number(scaling?.min_val ?? 170);
+        const maxVal = Number(scaling?.max_val ?? 550);
+        const span = Math.max(1e-6, maxVal - minVal);
+        const startByte = Math.max(0, Math.round(((270 - minVal) / span) * 255));
+        const endByte = Math.min(255, Math.round(((390.6 - minVal) / span) * 255));
         const values = [270, 285, 300, 315, 330, 345, 360, 375, 390.6];
         return {
             type: 'gradient',
-            palette: palette256,
+            palette: palette256.slice(startByte, endByte + 1),
             ticks: values.map((value) => ({
                 pos: (value - 270) / 120.6,
                 label: `${value}`
