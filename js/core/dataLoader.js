@@ -36,9 +36,7 @@ export async function fetchManifest(run = null, model = null, param = null) {
 
     // 🌟 Map frontend parameter IDs to the actual backend manifest filenames
     let manifestParam = activeParam;
-    if (activeParam === 'pva') {
-        manifestParam = 'z500';
-    } else if (activeParam === 'asnow_rrfs') {
+    if (activeParam === 'asnow_rrfs') {
         manifestParam = 'asnow';
     } else if (activeParam.endsWith('_rrfs')) {
         manifestParam = activeParam.replace('_rrfs', '');
@@ -50,13 +48,11 @@ export async function fetchManifest(run = null, model = null, param = null) {
     if (stateManager.currentDate && stateManager.currentCycle && !activeModel.startsWith('era5')) {
         const dateStr = stateManager.currentDate;
         const cycleStr = stateManager.currentCycle;
-        const pName = (activeParam === 'pva') ? 'z500' : manifestParam;
-
         if (memberTag) {
-            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}_manifest.json`);
-            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}.json`);
+            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_${memberTag}_manifest.json`);
+            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_${memberTag}.json`);
         } else {
-            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${pName}_${dateStr}_${cycleStr}_manifest.json`);
+            urlsToTry.push(`${stateManager.BASE_URL}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_manifest.json`);
         }
     }
 
@@ -608,20 +604,18 @@ export async function stageManifestAndChunks(run = null, model = null, param = n
     }
 
     let manifestParam = activeParam;
-    if (activeParam === 'pva') manifestParam = 'z500';
-    else if (activeParam === 'asnow_rrfs') manifestParam = 'asnow';
+    if (activeParam === 'asnow_rrfs') manifestParam = 'asnow';
     else if (activeParam.endsWith('_rrfs')) manifestParam = activeParam.replace('_rrfs', '');
 
     const urlsToTry = [];
     if (run && run.year && run.month && run.day && run.cycle && !activeModel.startsWith('era5')) {
         const dateStr = `${run.year}${run.month}${run.day}`;
         const cycleStr = run.cycle.toLowerCase();
-        const pName = (activeParam === 'pva') ? 'z500' : manifestParam;
         if (memberTag) {
-            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}_manifest.json`);
-            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_${memberTag}.json`);
+            urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_${memberTag}_manifest.json`);
+            urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_${memberTag}.json`);
         } else {
-            urlsToTry.push(`${baseUrl}${activeModel}_${pName}_${dateStr}_${cycleStr}_manifest.json`);
+            urlsToTry.push(`${baseUrl}${activeModel}_${manifestParam}_${dateStr}_${cycleStr}_manifest.json`);
         }
     }
 

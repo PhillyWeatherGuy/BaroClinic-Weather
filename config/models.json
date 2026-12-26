@@ -1405,7 +1405,7 @@
     },
     "pva": {
       "id": "pva",
-      "name": "500mb Height & Vort",
+      "name": "500mb Vorticity & Height",
       "unit": "10^-5 s^-1",
       "category": "Upper/Lower Air Dynamics",
       "subcategory": "Vorticity",

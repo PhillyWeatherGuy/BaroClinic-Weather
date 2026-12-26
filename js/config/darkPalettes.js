@@ -617,7 +617,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return PWAT_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.startsWith('vo') || id.includes('vort')) {
-        return PVA_PALETTE;
+        return getLightPalette(id, manifest);
     }
     if (id === 'w250' || id === 'w300') {
         return W250_PALETTE;

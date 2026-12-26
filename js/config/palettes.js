@@ -1070,6 +1070,14 @@ export const PVA_PALETTE = createNonLinearPrecipPalette(
     256
 );
 
+export const VO_PALETTE = createNonLinearPrecipPalette(
+    LIGHT_PVA_LEVELS,
+    LIGHT_PVA_HEX,
+    [0.0, 80.0],
+    [0, 255],
+    256
+);
+
 // 💨 250mb & 300mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W250_PALETTE = createNonLinearPrecipPalette(
     W250_LEVELS,
@@ -1163,7 +1171,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return PVA_PALETTE;
     }
     if (id === 'vo700' || id === 'vo850') {
-        return PVA_PALETTE;
+        return VO_PALETTE;
     }
     if (id === 'w250' || id === 'w300') {
         return W250_PALETTE;
