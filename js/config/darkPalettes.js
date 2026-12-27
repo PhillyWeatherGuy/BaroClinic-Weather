@@ -375,6 +375,17 @@ Color: 2500 255 255 255
 export const IVT_DARK_PALETTE = generateGrLevelxPalette(RAW_IVT_DARK, 20, 2700, 256);
 IVT_DARK_PALETTE[0] = 'transparent';
 
+const TEMP_ADV_DARK_STOPS = [
+    [-999, "#dcf0ff"], [-5, "#a6d4ff"], [-4.5, "#74b8ff"], [-4, "#4b9bf7"],
+    [-3.5, "#2f7fe8"], [-3, "#2067cf"], [-2.5, "#1a53b0"], [-2, "#17428f"],
+    [-1.5, "#14336f"], [-1, "#122650"], [-0.5, "#12131c"], [0.5, "#3a0f16"],
+    [1, "#560f18"], [1.5, "#75101b"], [2, "#95121e"], [2.5, "#b51622"],
+    [3, "#d11f29"], [3.5, "#e83a3a"], [4, "#f76058"], [4.5, "#ff8c80"],
+    [5, "#ffc4bc"]
+];
+
+export const TEMP_ADV_DARK_PALETTE = createStoppedPalette(TEMP_ADV_DARK_STOPS, -15, 15, 256);
+
 function scaleRawPalette(rawText, factor) {
     return rawText.replace(/(Color:\s*)([\d.-]+)/g, (_, prefix, num) => `${prefix}${(Number(num) * factor).toFixed(2)}`);
 }
@@ -653,6 +664,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
+    }
+    if (id === 'tadv_850') {
+        return TEMP_ADV_DARK_PALETTE;
     }
     if (id === '2t' || id === '2d' || id === 'feels_like') {
         return TEMP_2M_PALETTE;
