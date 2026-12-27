@@ -665,7 +665,7 @@ export function getPaletteForParameter(paramId, manifest = null) {
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
     }
-    if (id === 'tadv_850') {
+    if (id.startsWith('tadv_')) {
         return TEMP_ADV_DARK_PALETTE;
     }
     if (id === '2t' || id === '2d' || id === 'feels_like') {
