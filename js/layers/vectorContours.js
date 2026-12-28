@@ -198,6 +198,20 @@ function themeContourFeatures(featureCollection, masterData) {
         }
     }
 
+    // 4. 850mb/925mb/1000mb/700mb Temperature Advection (Frontogenesis)
+    if (activeParam.startsWith('tadv_')) {
+        const contourColor = '#c169c1';
+        for (const feature of featureCollection.features) {
+            if (!feature || !feature.properties) continue;
+            feature.properties.color = contourColor;
+            feature.properties.stroke = contourColor;
+            feature.properties.labelColor = contourColor;
+            feature.properties.labelHaloColor = stateManager.currentTheme === 'dark' ? '#0b0f19' : '#ffffff';
+            feature.properties.width = Number(feature.properties.width) || 1.8;
+            feature.properties.opacity = 0.9;
+        }
+    }
+
     return featureCollection;
 }
 
@@ -1565,7 +1579,7 @@ export async function stageContourAsset(manifest, model, param, runObj = null, s
                 }
             }
             return { key, masterData: data, contourBinary };
-        } catch (e) {
+        } catch ( e) {
             if (e.name === 'AbortError') return null;
         }
     }
