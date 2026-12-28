@@ -200,7 +200,7 @@ function themeContourFeatures(featureCollection, masterData) {
 
     // 4. 850mb/925mb/1000mb/700mb Temperature Advection (Frontogenesis)
     if (activeParam.startsWith('tadv_')) {
-        const contourColor = '#c169c1';
+        const contourColor = '#7c3aed';
         for (const feature of featureCollection.features) {
             if (!feature || !feature.properties) continue;
             feature.properties.color = contourColor;
