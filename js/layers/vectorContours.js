@@ -71,8 +71,8 @@ function themeContourFeatures(featureCollection, masterData) {
         ''
     ).toLowerCase();
 
-    // 1. 2m Temperature (Freezing Line) - Lines only, labels disabled
-    if (activeParam === '2t') {
+    // 1. 2m Temperature (Freezing Line) & Temp Advection (Frontogenesis) - Lines only, labels disabled
+    if (activeParam === '2t' || activeParam.startsWith('tadv')) {
         for (const feature of featureCollection.features) {
             if (feature?.properties) {
                 feature.properties.name = null;

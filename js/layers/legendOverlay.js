@@ -1402,7 +1402,7 @@ function getActiveColorKeySpec() {
         };
     }
 
-    const isTemp = !paramId.includes('anom') && (rawUnit.includes('°') || normUnit === 'k' || normUnit === 'c' || normUnit === 'f' ||
+    const isTemp = !paramId.includes('anom') && !paramId.startsWith('tadv') && (rawUnit.includes('°') || normUnit === 'k' || normUnit === 'c' || normUnit === 'f' ||
         normUnit.includes('kelvin') || normUnit.includes('celsius') || normUnit.includes('fahrenheit') ||
         (paramId.startsWith('t') && !paramId.startsWith('tp')) || paramId === '2t' || paramId === 'd2m');
 
@@ -1453,6 +1453,8 @@ function getActiveColorKeySpec() {
         tickValues = [50, 150, 300, 450, 600, 750, 900, 1050];
     } else if (paramId === 'pva' || paramId.includes('vort') || paramId === 'vo' || paramId.startsWith('vo')) {
         tickValues = [2, 5, 10, 15, 20, 30, 45, 60];
+    } else if (paramId.startsWith('tadv')) {
+        tickValues = [-12, -8, -4, 0, 4, 8, 12];
     } else if (paramId === 'cape') {
         tickValues = [250, 500, 1000, 2000, 3000, 4500, 6000, 8000];
     } else if (paramId.includes('anom')) {
@@ -1510,6 +1512,9 @@ function getActiveColorKeySpec() {
         }
         if (paramId.includes('anom') && (paramId.startsWith('t') || paramId === '2t_anom')) {
             return `${isMetric ? Math.round(v * (5 / 9)) : Math.round(v)}`;
+        }
+        if (paramId.startsWith('tadv')) {
+            return `${isMetric ? Math.round(v) : Math.round(v * (9 / 5))}`;
         }
         if (paramId === 'lr700_500_anom') {
             return `${isMetric
@@ -1658,6 +1663,9 @@ function getResolvedUnitLabel() {
     if (paramId === 'theta_2pvu') return 'K';
     if (paramId === 'lr700_500_anom') {
         return isMetric ? '°C/km' : '°F/kft';
+    }
+    if (paramId.startsWith('tadv')) {
+        return isMetric ? '°C/hr' : '°F/hr';
     }
     if (paramId.includes('z') && paramId.includes('anom')) {
         return isMetric ? 'm' : 'ft';

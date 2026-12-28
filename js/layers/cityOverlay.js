@@ -357,7 +357,7 @@ export function formatParameterValue(decodedVal, manifest) {
 
     if (paramId === 'theta_2pvu') return `${decodedVal.toFixed(1)} K`;
 
-    const isTempParam = paramId !== 'lr700_500_anom' && (
+    const isTempParam = paramId !== 'lr700_500_anom' && !paramId.startsWith('tadv') && (
         unit.includes('°') ||
         normalizedUnit.includes('fahrenheit') ||
         normalizedUnit.includes('celsius') ||
@@ -373,6 +373,11 @@ export function formatParameterValue(decodedVal, manifest) {
     if (paramId === 'lr700_500_anom') {
         const value = isMetric ? decodedVal : decodedVal * 0.5486;
         return `${value.toFixed(1)}°${isMetric ? 'C/km' : 'F/kft'}`;
+    }
+
+    if (paramId.startsWith('tadv')) {
+        const value = isMetric ? decodedVal : decodedVal * (9 / 5);
+        return `${value.toFixed(1)}°${isMetric ? 'C/hr' : 'F/hr'}`;
     }
 
     if (isTempParam) {
