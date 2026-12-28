@@ -1194,6 +1194,10 @@ export const W250_PALETTE = createNonLinearPrecipPalette(
     256
 );
 
+// 📈 Light Mode Q-Vector Palette (uses all 250mb wind colors, transparent at 0)
+export const QVEC_PALETTE = createLinearPalette(W250_COLORS, 256);
+QVEC_PALETTE[0] = 'transparent';
+
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
     W500_LEVELS,
@@ -1291,6 +1295,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'rh' || /^rh\d+$/.test(id) || id.includes('rh_') || id.includes('humidity')) {
         return RH_PALETTE;
+    }
+    if (id === 'qvec' || id.startsWith('qvec_')) {
+        return QVEC_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;

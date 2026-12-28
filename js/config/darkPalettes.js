@@ -396,6 +396,10 @@ MT_DEEP_DARK_PALETTE[0] = 'transparent';
 export const MT_MID_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 1200 / 2700), 0, 1200, 256);
 MT_MID_DARK_PALETTE[0] = 'transparent';
 
+// 📈 Dark Mode Q-Vector Palette (uses all dark-mode IVT colors scaled to 0-600, transparent at 0)
+export const QVEC_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 600 / 2700), 0, 600, 256);
+QVEC_DARK_PALETTE[0] = 'transparent';
+
 const RH_SCALE_DARK = [
     [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
     [8, "#554235"], [10, "#6b4a33"], [12, "#785336"], [14, "#865c3a"],
@@ -661,6 +665,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'rh' || /^rh\d+$/.test(id) || id.includes('rh_') || id.includes('humidity')) {
         return RH_DARK_PALETTE;
+    }
+    if (id === 'qvec' || id.startsWith('qvec_')) {
+        return QVEC_DARK_PALETTE;
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
