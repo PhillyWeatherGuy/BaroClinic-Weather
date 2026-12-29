@@ -1194,9 +1194,15 @@ export const W250_PALETTE = createNonLinearPrecipPalette(
     256
 );
 
-// 📈 Light Mode Q-Vector Palette (uses all 250mb wind colors, transparent at 0)
-export const QVEC_PALETTE = createLinearPalette(W250_COLORS, 256);
-QVEC_PALETTE[0] = 'transparent';
+// 📈 Light Mode Q-Vector Palette (uses all 250mb wind colors, transparent < 15, front-loaded ramp)
+export const QVEC_PALETTE = Array.from({ length: 256 }, (_, i) => {
+    const v = (i / 255) * 600;
+    if (v < 15) return 'transparent';
+    const t = (v - 15) / (600 - 15);
+    const u = Math.pow(t, 0.65);
+    const idx = Math.min(W250_COLORS.length - 1, Math.round(u * (W250_COLORS.length - 1)));
+    return W250_COLORS[idx];
+});
 
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
