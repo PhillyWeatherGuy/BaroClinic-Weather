@@ -1214,16 +1214,16 @@ const QDIV_SCALE_LIGHT = [
 ];
 export const QDIV_PALETTE = createStoppedPalette(QDIV_SCALE_LIGHT, -16, 16, 256);
 
-// ☁️ Light Mode Cloud Cover Palette (matched to the dark-mode cloud scale)
+// ☁️ Light Mode Cloud Cover Palette (0-100%: sky blue -> white -> dark grey)
 const CLOUD_COVER_COLORS = [
-    "#1D5A9E", //   0% clear sky blue
-    "#2F7EC4", // ~14%
-    "#6EB0E6", // ~29%
-    "#E2E8F0", // ~43% soft cloud white
-    "#CBD5E1", // ~57%
-    "#94A3B8", // ~71%
-    "#475569", // ~86%
-    "#1E293B"  // 100% dark overcast grey
+    "#3B93E8", //   0% clear sky blue
+    "#62B0F2", // ~14%
+    "#A6D6FB", // ~29%
+    "#F8FAFC", // ~43% crisp cloud white
+    "#E2E8F0", // ~57%
+    "#CBD5E1", // ~71%
+    "#64748B", // ~86%
+    "#334155"  // 100% dark overcast grey
 ];
 export function createSmoothLinearPalette(hexColors, numEntries = 256) {
     const rgb = hexColors.map((h) => {
@@ -1248,6 +1248,31 @@ export function createSmoothLinearPalette(hexColors, numEntries = 256) {
     });
 }
 export const CLOUD_COVER_PALETTE = createSmoothLinearPalette(CLOUD_COVER_COLORS, 256);
+
+const CLOUD_COVER_OVERLAY_TONES = [
+    [0.0, 166, 179, 185],
+    [0.25, 185, 195, 198],
+    [0.5, 204, 211, 210],
+    [0.75, 221, 224, 220],
+    [1.0, 235, 235, 230]
+];
+
+export const CLOUD_COVER_OVERLAY_PALETTE = Array.from({ length: 256 }, (_, index) => {
+    const coverage = index / 255;
+    let toneIndex = 0;
+    while (toneIndex < CLOUD_COVER_OVERLAY_TONES.length - 2 && coverage > CLOUD_COVER_OVERLAY_TONES[toneIndex + 1][0]) {
+        toneIndex++;
+    }
+    const lower = CLOUD_COVER_OVERLAY_TONES[toneIndex];
+    const upper = CLOUD_COVER_OVERLAY_TONES[toneIndex + 1];
+    const blend = (coverage - lower[0]) / (upper[0] - lower[0]);
+    return {
+        r: Math.round(lower[1] + (upper[1] - lower[1]) * blend),
+        g: Math.round(lower[2] + (upper[2] - lower[2]) * blend),
+        b: Math.round(lower[3] + (upper[3] - lower[3]) * blend),
+        a: Math.round(coverage * 0.88 * 255)
+    };
+});
 
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
