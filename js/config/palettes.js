@@ -1214,16 +1214,16 @@ const QDIV_SCALE_LIGHT = [
 ];
 export const QDIV_PALETTE = createStoppedPalette(QDIV_SCALE_LIGHT, -16, 16, 256);
 
-// ☁️ Light Mode Cloud Cover Palette (0-100%: sky blue -> white -> dark grey)
+// ☁️ Light Mode Cloud Cover Palette (matched to the dark-mode cloud scale)
 const CLOUD_COVER_COLORS = [
-    "#3B93E8", //   0% clear sky blue
-    "#62B0F2", // ~14%
-    "#A6D6FB", // ~29%
-    "#F8FAFC", // ~43% crisp cloud white
-    "#FFFFFF", // ~57%
-    "#FFFFFF", // ~71%
-    "#FFFFFF", // ~86%
-    "#FFFFFF"  // 100% cloud cover
+    "#1D5A9E", //   0% clear sky blue
+    "#2F7EC4", // ~14%
+    "#6EB0E6", // ~29%
+    "#E2E8F0", // ~43% soft cloud white
+    "#CBD5E1", // ~57%
+    "#94A3B8", // ~71%
+    "#475569", // ~86%
+    "#1E293B"  // 100% dark overcast grey
 ];
 export function createSmoothLinearPalette(hexColors, numEntries = 256) {
     const rgb = hexColors.map((h) => {
