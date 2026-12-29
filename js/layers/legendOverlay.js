@@ -1476,7 +1476,7 @@ function getActiveColorKeySpec() {
     } else if (paramId.startsWith('qdiv')) {
         tickValues = [-12, -8, -4, 0, 4, 8, 12];
     } else if (paramId.startsWith('omega') && !isDark) {
-        tickValues = [-6, -4, -2, 0, 2, 4, 6];
+        tickValues = [-50, -30, -10, 0, 10, 30, 50];
     } else if (paramId === 'cape') {
         tickValues = [250, 500, 1000, 2000, 3000, 4500, 6000, 8000];
     } else if (paramId.includes('anom')) {
