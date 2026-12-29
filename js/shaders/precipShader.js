@@ -105,13 +105,20 @@ const fragmentShaderBody = `
     }
 `;
 
+const CLOUD_COVER_PARAM_IDS = new Set(['tcc', 'lcc', 'mcc', 'hcc']);
+
+function isCloudCoverParam() {
+    const id = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
+    return CLOUD_COVER_PARAM_IDS.has(id);
+}
+
 function createPrecipPaletteTexture(gl, paletteHexArray) {
     const paletteTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, paletteTex);
     const paletteData = new Uint8Array(paletteHexArray.length * 4);
     
     paletteHexArray.forEach((hex, i) => {
-        if (hex === 'transparent' || !hex || i === 0) {
+        if (hex === 'transparent' || !hex || (i === 0 && !isCloudCoverParam())) {
             paletteData[i * 4]     = 0;
             paletteData[i * 4 + 1] = 0;
             paletteData[i * 4 + 2] = 0;
@@ -258,6 +265,7 @@ export function createPrecipShaderLayer(mapInstance) {
                 uniform float u_opacity;
                 uniform vec2 u_texResolution;
                 uniform float u_isPixelated;
+                uniform float u_cloudCover;
 
                 ${fragmentShaderBody}
 
@@ -271,7 +279,7 @@ export function createPrecipShaderLayer(mapInstance) {
                         rawVal = sampleCellBilinear(u_dataTexture, uv, u_texResolution);
                     }
 
-                    if (rawVal < 0.00001) {
+                    if (rawVal < 0.00001 && u_cloudCover < 0.5) {
                         discard;
                     }
 
@@ -311,6 +319,7 @@ export function createPrecipShaderLayer(mapInstance) {
                 uniform float u_opacity;
                 uniform vec2 u_texResolution;
                 uniform float u_isPixelated;
+                uniform float u_cloudCover;
 
                 ${fragmentShaderBody.replace(/texture\(/g, 'texture2D(')}
 
@@ -324,7 +333,7 @@ export function createPrecipShaderLayer(mapInstance) {
                         rawVal = sampleCellBilinear(u_dataTexture, uv, u_texResolution);
                     }
 
-                    if (rawVal < 0.00001) {
+                    if (rawVal < 0.00001 && u_cloudCover < 0.5) {
                         discard;
                     }
 
@@ -465,6 +474,11 @@ export function createPrecipShaderLayer(mapInstance) {
             }
 
             gl.uniform1f(gl.getUniformLocation(program, 'u_opacity'), 1.0);
+
+            gl.uniform1f(
+                gl.getUniformLocation(program, 'u_cloudCover'),
+                isCloudCoverParam() ? 1.0 : 0.0
+            );
             gl.uniform2f(gl.getUniformLocation(program, 'u_texResolution'), this.texResolution[0], this.texResolution[1]);
 
             // 🌟 DYNAMIC UNIFORM: Tells fragment shader to bypass bilinear for HRRR

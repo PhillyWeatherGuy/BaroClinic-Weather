@@ -34,9 +34,11 @@ export function isCurrentParamSuppressed() {
     return paramId === 'prate' ||
            paramId === 'precip' ||
            paramId === 'preciptype' ||
-           paramId.startsWith('tp') ||
-           paramId.startsWith('asnow') ||
-           paramId === 'refc';
+           paramId === 'refc' ||
+           paramId === 'tcc' ||
+           paramId === 'lcc' ||
+           paramId === 'mcc' ||
+           paramId === 'hcc';
 }
 
 /**
