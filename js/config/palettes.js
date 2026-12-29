@@ -1204,6 +1204,16 @@ export const QVEC_PALETTE = Array.from({ length: 256 }, (_, i) => {
     return W250_COLORS[idx];
 });
 
+// 📈 Light Mode Q-Vector Divergence Palette (-16..16, transparent ±1.5; negative=ascent/warm, positive=subsidence/cool)
+const QDIV_SCALE_LIGHT = [
+    [-16, "#581c87"], [-12, "#9d174d"], [-9, "#dc2626"], [-6.5, "#ef4444"],
+    [-4.5, "#f97316"], [-3.0, "#fb923c"], [-1.5, "#fde047"],
+    [-1.2, "transparent"],
+    [1.5, "#bae6fd"], [3.0, "#7dd3fc"], [4.5, "#38bdf8"], [6.5, "#0284c7"],
+    [9, "#1d4ed8"], [12, "#1e3a8a"], [16, "#172554"]
+];
+export const QDIV_PALETTE = createStoppedPalette(QDIV_SCALE_LIGHT, -16, 16, 256);
+
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
     W500_LEVELS,
@@ -1304,6 +1314,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'qvec' || id.startsWith('qvec_')) {
         return QVEC_PALETTE;
+    }
+    if (id === 'qdiv' || id.startsWith('qdiv_')) {
+        return QDIV_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;

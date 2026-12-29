@@ -401,6 +401,16 @@ export const QVEC_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT
     (c, i) => ((i / 255) * 600 < 25 ? 'transparent' : c)
 );
 
+// 📈 Dark Mode Q-Vector Divergence Palette (-16..16, transparent ±1.5; negative=ascent/warm, positive=subsidence/cool)
+const QDIV_SCALE_DARK = [
+    [-16, "#fce7f3"], [-12, "#f472b6"], [-9, "#f43f5e"], [-6.5, "#ef4444"],
+    [-4.5, "#f97316"], [-3.0, "#fbbf24"], [-1.5, "#713f12"],
+    [-1.2, "transparent"],
+    [1.5, "#172554"], [3.0, "#1e3a8a"], [4.5, "#1d4ed8"], [6.5, "#0284c7"],
+    [9, "#06b6d4"], [12, "#67e8f9"], [16, "#cffafe"]
+];
+export const QDIV_DARK_PALETTE = createStoppedPalette(QDIV_SCALE_DARK, -16, 16, 256);
+
 const RH_SCALE_DARK = [
     [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
     [8, "#554235"], [10, "#6b4a33"], [12, "#785336"], [14, "#865c3a"],
@@ -669,6 +679,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'qvec' || id.startsWith('qvec_')) {
         return QVEC_DARK_PALETTE;
+    }
+    if (id === 'qdiv' || id.startsWith('qdiv_')) {
+        return QDIV_DARK_PALETTE;
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
