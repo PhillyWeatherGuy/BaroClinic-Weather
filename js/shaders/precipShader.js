@@ -116,8 +116,18 @@ function createPrecipPaletteTexture(gl, paletteHexArray) {
     const paletteTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, paletteTex);
     const paletteData = new Uint8Array(paletteHexArray.length * 4);
+    const isSatelliteCloudCover = isCloudCoverParam() && stateManager.activeBasemapPreset === 'satellite';
     
     paletteHexArray.forEach((hex, i) => {
+        if (isSatelliteCloudCover) {
+            const opacity = (i / (paletteHexArray.length - 1)) * 0.88;
+            paletteData[i * 4] = 248;
+            paletteData[i * 4 + 1] = 248;
+            paletteData[i * 4 + 2] = 248;
+            paletteData[i * 4 + 3] = Math.round(opacity * 255);
+            return;
+        }
+
         if (hex === 'transparent' || !hex || (i === 0 && !isCloudCoverParam())) {
             paletteData[i * 4]     = 0;
             paletteData[i * 4 + 1] = 0;

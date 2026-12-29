@@ -343,6 +343,10 @@ export function formatParameterValue(decodedVal, manifest) {
     const paramId = (manifest?.id || manifest?.parameter || stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
     const isMetric = stateManager.currentUnits === 'metric';
 
+    if (['tcc', 'lcc', 'mcc', 'hcc'].includes(paramId)) {
+        return `${Math.round(decodedVal)}%`;
+    }
+
     if (paramId === 'refc' || normalizedUnit.includes('dbz')) {
         if (decodedVal < 9.0) return "--";
         return `${Math.round(decodedVal)} dBZ`;

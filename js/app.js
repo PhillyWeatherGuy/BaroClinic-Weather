@@ -1837,6 +1837,10 @@ initViewerUI(
 );
 
 setBasemapPresetCallback(async (presetId) => {
+    if (customShaderLayer && typeof customShaderLayer.updatePalette === 'function') {
+        customShaderLayer.updatePalette(stateManager.paramConfig?.id || stateManager.activeParam);
+    }
+
     if (presetId === 'satellite') {
         updateBasemapStyle('./config/map_style_satellite.json', true);
     } else if (presetId === 'street') {

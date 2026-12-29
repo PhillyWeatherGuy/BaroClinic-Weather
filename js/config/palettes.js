@@ -1220,10 +1220,10 @@ const CLOUD_COVER_COLORS = [
     "#62B0F2", // ~14%
     "#A6D6FB", // ~29%
     "#F8FAFC", // ~43% crisp cloud white
-    "#E2E8F0", // ~57%
-    "#CBD5E1", // ~71%
-    "#64748B", // ~86%
-    "#334155"  // 100% dark overcast grey
+    "#FFFFFF", // ~57%
+    "#FFFFFF", // ~71%
+    "#FFFFFF", // ~86%
+    "#FFFFFF"  // 100% cloud cover
 ];
 export function createSmoothLinearPalette(hexColors, numEntries = 256) {
     const rgb = hexColors.map((h) => {
