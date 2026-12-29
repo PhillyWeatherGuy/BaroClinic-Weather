@@ -6,6 +6,9 @@ import {
     createDivergingPalette,
     createSmoothLinearPalette,
     createStoppedPalette,
+    createTemperaturePalette,
+    TEMP_COLORS,
+    TEMP_STOPS_F,
     getPaletteForParameter as getLightPalette
 } from './palettes.js';
 import { DYNAMIC_TROPOPAUSE_DARK_PALETTE } from './dynamicTropopausePalettes.js';
@@ -702,6 +705,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
+    }
+    if (id.startsWith('omega')) {
+        return createTemperaturePalette(TEMP_COLORS, TEMP_STOPS_F, 256, manifest);
     }
     if (id.startsWith('tadv_')) {
         return TEMP_ADV_DARK_PALETTE;

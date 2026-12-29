@@ -1214,6 +1214,31 @@ const QDIV_SCALE_LIGHT = [
 ];
 export const QDIV_PALETTE = createStoppedPalette(QDIV_SCALE_LIGHT, -16, 16, 256);
 
+const OMEGA_LIGHT_LEVELS = [
+    -6.0, -5.75, -5.5, -5.25, -5.0, -4.75, -4.5, -4.25, -4.0, -3.75,
+    -3.5, -3.25, -3.0, -2.75, -2.5, -2.25, -2.0, -1.75, -1.5, -1.25,
+    -1.0, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5,
+    1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 3.75, 4.0,
+    4.25, 4.5, 4.75, 5.0, 5.25, 5.5, 5.75, 6.0
+];
+
+const OMEGA_LIGHT_COLORS = [
+    "#040c30", "#06113d", "#08164c", "#0a1b59", "#0c2169", "#0f2778",
+    "#122d87", "#163598", "#1a3da9", "#1d45b8", "#2450c6", "#2d5bd0",
+    "#3668da", "#4375e1", "#5282e4", "#6390e6", "#759ee9", "#87abea",
+    "#9ab9ec", "#acc6ee", "#bbd1f1", "#ccdcf3", "#dbe6f5", "transparent",
+    "#bebebe", "#959595", "#828282", "#636363", "#0afeff", "#01e6cb",
+    "#11cc7c", "#02b302", "#7ecb05", "#cde60a", "#fdff00", "#fccc00",
+    "#fe9a00", "#fd6600", "#ff0000", "#a10202", "#8b0000", "#770201",
+    "#7b0066", "#92009d", "#a201bc", "#fe01e6", "#ffc8ef"
+];
+
+const OMEGA_LIGHT_STOPS = OMEGA_LIGHT_LEVELS.slice(0, -1).map((level, index) => [
+    level,
+    OMEGA_LIGHT_COLORS[index]
+]);
+export const OMEGA_LIGHT_PALETTE = createStoppedPalette(OMEGA_LIGHT_STOPS, -70, 70, 256);
+
 // ☁️ Light Mode Cloud Cover Palette (0-100%: sky blue -> white -> dark grey)
 const CLOUD_COVER_COLORS = [
     "#3B93E8", //   0% clear sky blue
@@ -1318,6 +1343,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_PALETTE;
+    }
+    if (id.startsWith('omega')) {
+        return OMEGA_LIGHT_PALETTE;
     }
     if (id.startsWith('tadv_')) {
         return TEMP_ADV_PALETTE;
