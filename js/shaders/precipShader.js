@@ -117,14 +117,28 @@ function createPrecipPaletteTexture(gl, paletteHexArray) {
     gl.bindTexture(gl.TEXTURE_2D, paletteTex);
     const paletteData = new Uint8Array(paletteHexArray.length * 4);
     const isSatelliteCloudCover = isCloudCoverParam() && stateManager.activeBasemapPreset === 'satellite';
+    const satelliteCloudTones = [
+        [0.0, 166, 179, 185],
+        [0.25, 185, 195, 198],
+        [0.5, 204, 211, 210],
+        [0.75, 221, 224, 220],
+        [1.0, 235, 235, 230]
+    ];
     
     paletteHexArray.forEach((hex, i) => {
         if (isSatelliteCloudCover) {
-            const opacity = (i / (paletteHexArray.length - 1)) * 0.88;
-            paletteData[i * 4] = 248;
-            paletteData[i * 4 + 1] = 248;
-            paletteData[i * 4 + 2] = 248;
-            paletteData[i * 4 + 3] = Math.round(opacity * 255);
+            const coverage = i / (paletteHexArray.length - 1);
+            let toneIndex = 0;
+            while (toneIndex < satelliteCloudTones.length - 2 && coverage > satelliteCloudTones[toneIndex + 1][0]) {
+                toneIndex++;
+            }
+            const lower = satelliteCloudTones[toneIndex];
+            const upper = satelliteCloudTones[toneIndex + 1];
+            const blend = (coverage - lower[0]) / (upper[0] - lower[0]);
+            for (let channel = 0; channel < 3; channel++) {
+                paletteData[i * 4 + channel] = Math.round(lower[channel + 1] + (upper[channel + 1] - lower[channel + 1]) * blend);
+            }
+            paletteData[i * 4 + 3] = Math.round(coverage * 0.88 * 255);
             return;
         }
 
