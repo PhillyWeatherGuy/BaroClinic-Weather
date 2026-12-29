@@ -1381,13 +1381,10 @@ function getActiveColorKeySpec() {
     }
 
     if (['tcc', 'lcc', 'mcc', 'hcc'].includes(paramId)) {
-        const isSatelliteBasemap = stateManager.activeBasemapPreset === 'satellite';
         return {
             type: 'gradient',
-            palette: isSatelliteBasemap
-                ? CLOUD_COVER_OVERLAY_PALETTE
-                : (isDark ? getDarkPalette : getLightPalette)(paramId, manifest),
-            background: isSatelliteBasemap ? '#1b2a32' : null,
+            palette: CLOUD_COVER_OVERLAY_PALETTE,
+            background: '#1b2a32',
             ticks: [0, 20, 40, 60, 80, 100].map((value) => ({
                 pos: value / 100,
                 label: `${value}%`

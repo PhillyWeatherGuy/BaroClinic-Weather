@@ -115,7 +115,7 @@ function isCloudCoverParam() {
 function createPrecipPaletteTexture(gl, paletteHexArray) {
     const paletteTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, paletteTex);
-    const paletteEntries = isCloudCoverParam() && stateManager.activeBasemapPreset === 'satellite'
+    const paletteEntries = isCloudCoverParam()
         ? CLOUD_COVER_OVERLAY_PALETTE
         : paletteHexArray;
     const paletteData = new Uint8Array(paletteEntries.length * 4);
