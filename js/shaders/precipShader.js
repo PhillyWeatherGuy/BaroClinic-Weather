@@ -108,8 +108,13 @@ const fragmentShaderBody = `
 const CLOUD_COVER_PARAM_IDS = new Set(['tcc', 'lcc', 'mcc', 'hcc']);
 
 function isCloudCoverParam() {
-    const id = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
-    return CLOUD_COVER_PARAM_IDS.has(id);
+    const ids = [
+        stateManager.paramConfig?.id,
+        stateManager.activeParam,
+        stateManager.manifest?.id,
+        stateManager.manifest?.parameter
+    ];
+    return ids.some(id => CLOUD_COVER_PARAM_IDS.has((id || '').toLowerCase()));
 }
 
 function createPrecipPaletteTexture(gl, paletteHexArray) {
