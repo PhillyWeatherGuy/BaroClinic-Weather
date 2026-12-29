@@ -5,7 +5,8 @@ import {
     PRATE_PALETTE,
     SNOW_PALETTE,
     FRZR_PALETTE,
-    SLEET_PALETTE
+    SLEET_PALETTE,
+    CLOUD_COVER_OVERLAY_PALETTE
 } from '../config/palettes.js';
 import { getPaletteForParameter as getDarkPalette } from '../config/darkPalettes.js';
 import { getRadarPalette, WXTOOLS_PALETTE_256 } from '../config/radarPalettes.js';
@@ -1379,6 +1380,18 @@ function getActiveColorKeySpec() {
         };
     }
 
+    if (['tcc', 'lcc', 'mcc', 'hcc'].includes(paramId)) {
+        return {
+            type: 'gradient',
+            palette: CLOUD_COVER_OVERLAY_PALETTE,
+            background: '#1b2a32',
+            ticks: [0, 20, 40, 60, 80, 100].map((value) => ({
+                pos: value / 100,
+                label: `${value}%`
+            }))
+        };
+    }
+
     const paletteFunc = isDark ? getDarkPalette : getLightPalette;
     const palette256 = paletteFunc(paramId, manifest);
     const scaling = manifest.scaling || paramConfig.scaling;
@@ -1611,7 +1624,12 @@ function renderColorKeyCanvas() {
 
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    if (spec.background) {
+        ctx.fillStyle = spec.background;
+        ctx.fillRect(0, 0, w, h);
+    } else {
+        ctx.clearRect(0, 0, w, h);
+    }
 
     const runs = getColorRuns(spec.palette);
     const len = Math.max(1, runs.length);
