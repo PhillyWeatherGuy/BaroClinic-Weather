@@ -6,7 +6,8 @@ import {
     SNOW_PALETTE,
     FRZR_PALETTE,
     SLEET_PALETTE,
-    CLOUD_COVER_OVERLAY_PALETTE
+    CLOUD_COVER_OVERLAY_PALETTE,
+    CLOUD_COVER_LIGHT_DEFAULT_PALETTE
 } from '../config/palettes.js';
 import { getPaletteForParameter as getDarkPalette } from '../config/darkPalettes.js';
 import { getRadarPalette, WXTOOLS_PALETTE_256 } from '../config/radarPalettes.js';
@@ -1381,9 +1382,13 @@ function getActiveColorKeySpec() {
     }
 
     if (['tcc', 'lcc', 'mcc', 'hcc'].includes(paramId)) {
+        const isLightDefaultBasemap = !isDark &&
+            (stateManager.activeBasemapPreset || 'default') === 'default';
         return {
             type: 'gradient',
-            palette: CLOUD_COVER_OVERLAY_PALETTE,
+            palette: isLightDefaultBasemap
+                ? CLOUD_COVER_LIGHT_DEFAULT_PALETTE
+                : CLOUD_COVER_OVERLAY_PALETTE,
             background: '#1b2a32',
             ticks: [0, 20, 40, 60, 80, 100].map((value) => ({
                 pos: value / 100,

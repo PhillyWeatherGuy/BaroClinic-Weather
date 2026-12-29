@@ -1274,6 +1274,13 @@ export const CLOUD_COVER_OVERLAY_PALETTE = Array.from({ length: 256 }, (_, index
     };
 });
 
+export const CLOUD_COVER_LIGHT_DEFAULT_PALETTE = Array.from({ length: 256 }, (_, index) => ({
+    r: 0x52,
+    g: 0x66,
+    b: 0x7A,
+    a: Math.round((index / 255) * 0.88 * 255)
+}));
+
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
     W500_LEVELS,
