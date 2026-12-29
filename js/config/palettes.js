@@ -139,7 +139,7 @@ const TEMP_2M_COLORS = [
     "#728982", "#7A8A86", "#909896"
 ];
 
-function createLinearPalette(colors, numEntries = 256) {
+export function createLinearPalette(colors, numEntries = 256) {
     return Array.from({ length: numEntries }, (_, index) => {
         const colorIndex = Math.round((index / (numEntries - 1)) * (colors.length - 1));
         return colors[colorIndex];
@@ -1214,6 +1214,41 @@ const QDIV_SCALE_LIGHT = [
 ];
 export const QDIV_PALETTE = createStoppedPalette(QDIV_SCALE_LIGHT, -16, 16, 256);
 
+// ☁️ Light Mode Cloud Cover Palette (0-100%: sky blue -> white -> dark grey)
+const CLOUD_COVER_COLORS = [
+    "#3B93E8", //   0% clear sky blue
+    "#62B0F2", // ~14%
+    "#A6D6FB", // ~29%
+    "#F8FAFC", // ~43% crisp cloud white
+    "#E2E8F0", // ~57%
+    "#CBD5E1", // ~71%
+    "#64748B", // ~86%
+    "#334155"  // 100% dark overcast grey
+];
+export function createSmoothLinearPalette(hexColors, numEntries = 256) {
+    const rgb = hexColors.map((h) => {
+        const clean = h.replace('#', '');
+        return [
+            parseInt(clean.slice(0, 2), 16),
+            parseInt(clean.slice(2, 4), 16),
+            parseInt(clean.slice(4, 6), 16)
+        ];
+    });
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    const maxStop = rgb.length - 1;
+    return Array.from({ length: numEntries }, (_, i) => {
+        const pos = (i / (numEntries - 1)) * maxStop;
+        const lo = Math.floor(pos);
+        const hi = Math.min(maxStop, lo + 1);
+        const f = pos - lo;
+        const r = rgb[lo][0] + (rgb[hi][0] - rgb[lo][0]) * f;
+        const g = rgb[lo][1] + (rgb[hi][1] - rgb[lo][1]) * f;
+        const b = rgb[lo][2] + (rgb[hi][2] - rgb[lo][2]) * f;
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    });
+}
+export const CLOUD_COVER_PALETTE = createSmoothLinearPalette(CLOUD_COVER_COLORS, 256);
+
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
     W500_LEVELS,
@@ -1317,6 +1352,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'qdiv' || id.startsWith('qdiv_')) {
         return QDIV_PALETTE;
+    }
+    if (id === 'tcc' || id === 'lcc' || id === 'mcc' || id === 'hcc' || id.includes('cloud')) {
+        return CLOUD_COVER_PALETTE;
     }
     if (id === 'pva' || id.includes('pva') || id === 'vo' || id.includes('vort')) {
         return PVA_PALETTE;

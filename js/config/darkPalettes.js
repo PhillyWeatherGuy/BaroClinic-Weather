@@ -4,6 +4,7 @@ import {
     TEMP_PALETTE as LIGHT_TEMP_PALETTE, 
     TEMP_2M_PALETTE as LIGHT_TEMP_2M_PALETTE,
     createDivergingPalette,
+    createSmoothLinearPalette,
     createStoppedPalette,
     getPaletteForParameter as getLightPalette
 } from './palettes.js';
@@ -411,6 +412,19 @@ const QDIV_SCALE_DARK = [
 ];
 export const QDIV_DARK_PALETTE = createStoppedPalette(QDIV_SCALE_DARK, -16, 16, 256);
 
+// ☁️ Dark Mode Cloud Cover Palette (0-100%: deep sky blue -> soft white -> dark grey)
+const CLOUD_COVER_DARK_COLORS = [
+    "#1D5A9E", //   0% clear sky blue (dark mode tuned)
+    "#2F7EC4", // ~14%
+    "#6EB0E6", // ~29%
+    "#E2E8F0", // ~43% soft cloud white
+    "#CBD5E1", // ~57%
+    "#94A3B8", // ~71%
+    "#475569", // ~86%
+    "#1E293B"  // 100% dark overcast grey
+];
+export const CLOUD_COVER_DARK_PALETTE = createSmoothLinearPalette(CLOUD_COVER_DARK_COLORS, 256);
+
 const RH_SCALE_DARK = [
     [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
     [8, "#554235"], [10, "#6b4a33"], [12, "#785336"], [14, "#865c3a"],
@@ -682,6 +696,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id === 'qdiv' || id.startsWith('qdiv_')) {
         return QDIV_DARK_PALETTE;
+    }
+    if (id === 'tcc' || id === 'lcc' || id === 'mcc' || id === 'hcc' || id.includes('cloud')) {
+        return CLOUD_COVER_DARK_PALETTE;
     }
     if (id === 'theta_2pvu') {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
