@@ -1,5 +1,5 @@
 // js/shaders/precipShader.js
-import { getPaletteForParameter as getLightPalette, CLOUD_COVER_OVERLAY_PALETTE } from '../config/palettes.js';
+import { getPaletteForParameter as getLightPalette } from '../config/palettes.js';
 import { getPaletteForParameter as getDarkPalette } from '../config/darkPalettes.js';
 import { stateManager } from '../core/stateManager.js';
 
@@ -115,7 +115,7 @@ function isCloudCoverParam() {
 function createPrecipPaletteTexture(gl, paletteHexArray) {
     const paletteTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, paletteTex);
-    const paletteEntries = isCloudCoverParam() ? CLOUD_COVER_OVERLAY_PALETTE : paletteHexArray;
+    const paletteEntries = paletteHexArray;
     const paletteData = new Uint8Array(paletteEntries.length * 4);
     
     paletteEntries.forEach((entry, i) => {

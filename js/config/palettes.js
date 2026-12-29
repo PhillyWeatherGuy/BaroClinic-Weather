@@ -1249,31 +1249,6 @@ export function createSmoothLinearPalette(hexColors, numEntries = 256) {
 }
 export const CLOUD_COVER_PALETTE = createSmoothLinearPalette(CLOUD_COVER_COLORS, 256);
 
-const CLOUD_COVER_OVERLAY_TONES = [
-    [0.0, 166, 179, 185],
-    [0.25, 185, 195, 198],
-    [0.5, 204, 211, 210],
-    [0.75, 221, 224, 220],
-    [1.0, 235, 235, 230]
-];
-
-export const CLOUD_COVER_OVERLAY_PALETTE = Array.from({ length: 256 }, (_, index) => {
-    const coverage = index / 255;
-    let toneIndex = 0;
-    while (toneIndex < CLOUD_COVER_OVERLAY_TONES.length - 2 && coverage > CLOUD_COVER_OVERLAY_TONES[toneIndex + 1][0]) {
-        toneIndex++;
-    }
-    const lower = CLOUD_COVER_OVERLAY_TONES[toneIndex];
-    const upper = CLOUD_COVER_OVERLAY_TONES[toneIndex + 1];
-    const blend = (coverage - lower[0]) / (upper[0] - lower[0]);
-    return {
-        r: Math.round(lower[1] + (upper[1] - lower[1]) * blend),
-        g: Math.round(lower[2] + (upper[2] - lower[2]) * blend),
-        b: Math.round(lower[3] + (upper[3] - lower[3]) * blend),
-        a: Math.round(coverage * 0.88 * 255)
-    };
-});
-
 // 💨 500mb & 700mb Wind Speed Palette (knots, mapped to parameters.json scaling)
 export const W500_PALETTE = createNonLinearPrecipPalette(
     W500_LEVELS,
