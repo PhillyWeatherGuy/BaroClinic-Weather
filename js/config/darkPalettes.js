@@ -396,9 +396,9 @@ MT_DEEP_DARK_PALETTE[0] = 'transparent';
 export const MT_MID_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 1200 / 2700), 0, 1200, 256);
 MT_MID_DARK_PALETTE[0] = 'transparent';
 
-// 📈 Dark Mode Q-Vector Palette (uses all dark-mode IVT colors scaled to 0-600, transparent < 15)
+// 📈 Dark Mode Q-Vector Palette (uses all dark-mode IVT colors scaled to 0-600, transparent < 25)
 export const QVEC_DARK_PALETTE = generateGrLevelxPalette(scaleRawPalette(RAW_IVT_DARK, 600 / 2700), 0, 600, 256).map(
-    (c, i) => ((i / 255) * 600 < 15 ? 'transparent' : c)
+    (c, i) => ((i / 255) * 600 < 25 ? 'transparent' : c)
 );
 
 const RH_SCALE_DARK = [
