@@ -38,7 +38,8 @@ export function isCurrentParamSuppressed() {
            paramId === 'tcc' ||
            paramId === 'lcc' ||
            paramId === 'mcc' ||
-           paramId === 'hcc';
+           paramId === 'hcc' ||
+           paramId.startsWith('omega');
 }
 
 /**
@@ -101,7 +102,6 @@ export function refreshCityOverlayStyles() {
             justify-content: center;
             pointer-events: none;
             user-select: none;
-            text-transform: uppercase;
             white-space: nowrap;
         }
         .city-callout-val {
@@ -126,6 +126,7 @@ export function refreshCityOverlayStyles() {
             font-weight: 700;
             line-height: 1.1;
             letter-spacing: 0.3px;
+            text-transform: uppercase;
             color: ${cityColor};
             -webkit-text-stroke: ${cityStrokeWidth}px #000000;
             paint-order: stroke fill;
