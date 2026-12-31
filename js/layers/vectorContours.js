@@ -58,21 +58,103 @@ function pvaZoomWidthExpression(baseWidth, isGlow = false) {
     return expression;
 }
 
+function isMslpOnlyParam(param) {
+    const p = (param || '').toLowerCase();
+    return p === 'w10' || p === 'gust10' || p === 'mslp_anom' || p === 'mslp';
+}
+
+function getHeightContourLevel(param) {
+    const p = (param || '').toLowerCase();
+    if (p === 'pva') return '500';
+    let m = p.match(/^z(\d+)(?:_anom)?$/);
+    if (m) return m[1];
+    m = p.match(/^qvec_?(\d+)$/);
+    if (m) return m[1];
+    if (p !== 'w10') {
+        m = p.match(/^w(\d+)(?:_mb)?$/);
+        if (m) return m[1];
+    }
+    return null;
+}
+
+function getContourSourceCandidates(param) {
+    const p = (param || '').toLowerCase();
+    const sources = [];
+    const add = (s) => { if (s && !sources.includes(s)) sources.push(s); };
+
+    if (isMslpOnlyParam(p)) {
+        add('mslp');
+        add('prate');
+        add(p);
+        return sources;
+    }
+
+    const level = getHeightContourLevel(p);
+    if (level) {
+        add(`z${level}`);
+        if (level === '10') {
+            add('w10_mb');
+        } else {
+            add(`w${level}`);
+        }
+        add(p);
+        return sources;
+    }
+
+    add(p);
+    return sources;
+}
+
+function buildContourUrls({ baseUrl, model, param, targetDate, runCycle, memberRange = '', vQuery = '' }) {
+    const urls = [];
+    const addUrl = (u) => { if (u && !urls.includes(u)) urls.push(u); };
+    const cycleWithZ = runCycle ? (runCycle.endsWith('z') ? runCycle : `${runCycle}z`) : '';
+    const cycleNoZ = runCycle ? runCycle.replace(/z$/, '') : '';
+    const sources = getContourSourceCandidates(param);
+
+    if (memberRange && memberRange !== 'm01-m10') {
+        if (targetDate && runCycle) {
+            for (const src of sources) {
+                if (cycleWithZ) addUrl(`${baseUrl}${model}_${src}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json${vQuery}`);
+                if (cycleNoZ && cycleNoZ !== cycleWithZ) addUrl(`${baseUrl}${model}_${src}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json${vQuery}`);
+            }
+        }
+        for (const src of sources) {
+            addUrl(`${baseUrl}${model}_${src}_contours_${memberRange}.json${vQuery}`);
+        }
+    }
+
+    if (targetDate && runCycle) {
+        for (const src of sources) {
+            if (cycleWithZ) addUrl(`${baseUrl}${model}_${src}_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
+            if (cycleNoZ && cycleNoZ !== cycleWithZ) addUrl(`${baseUrl}${model}_${src}_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
+        }
+    }
+    for (const src of sources) {
+        addUrl(`${baseUrl}${model}_${src}_contours.json${vQuery}`);
+    }
+    if (param === '2t' || param.includes('temp')) {
+        addUrl(`${baseUrl}${model}_tmp2m_contours.json${vQuery}`);
+    }
+    return urls;
+}
+
 function themeContourFeatures(featureCollection, masterData) {
     if (!featureCollection || !Array.isArray(featureCollection.features)) {
         return featureCollection;
     }
 
-    const activeParam = (
-        masterData?.parameter ||
+    const viewerParam = (
         stateManager.paramConfig?.id ||
         stateManager.activeParam ||
         stateManager.manifest?.parameter ||
         ''
     ).toLowerCase();
+    const sourceParam = (masterData?.parameter || '').toLowerCase();
+    const activeParam = sourceParam || viewerParam;
 
     // 1. 2m Temperature (Freezing Line) & Temp Advection (Frontogenesis) - Lines only, labels disabled
-    if (activeParam === '2t' || activeParam.startsWith('tadv')) {
+    if (viewerParam === '2t' || viewerParam.startsWith('tadv') || activeParam === '2t' || activeParam.startsWith('tadv')) {
         for (const feature of featureCollection.features) {
             if (feature?.properties) {
                 feature.properties.name = null;
@@ -81,8 +163,9 @@ function themeContourFeatures(featureCollection, masterData) {
         return featureCollection;
     }
 
-    // 2. Surface Precipitation Rate (MSLP Isobars + 1000-500mb Thickness)
-    const isPrate = activeParam.includes('prate') || activeParam.includes('precip') || activeParam === 'w10' || activeParam === 'gust10' || masterData?.parameter === 'prate';
+    // 2. Surface Precipitation Rate (MSLP + Thickness) & MSLP-only layers (w10, gust10, mslp_anom)
+    const mslpOnly = isMslpOnlyParam(viewerParam);
+    const isPrate = mslpOnly || viewerParam.includes('prate') || viewerParam.includes('precip') || sourceParam === 'prate' || sourceParam === 'mslp';
     if (isPrate) {
         const isDark = stateManager.currentTheme === 'dark';
         const mslpColor = isDark ? '#ffffff' : '#000000';
@@ -151,21 +234,30 @@ function themeContourFeatures(featureCollection, masterData) {
             }
         }
 
-        if (zoom < 5.0) {
+        if (mslpOnly || zoom < 5.0) {
             featureCollection.features = featureCollection.features.filter(f => {
-                if (f?.properties?.dotted) return true;
-                const v = parseFloat(String(f?.properties?.name || ''));
-                return isNaN(v) || Math.round(v) % 4 === 0;
+                if (f?.properties?.dotted) return !mslpOnly;
+                if (zoom < 5.0) {
+                    const v = parseFloat(String(f?.properties?.name || ''));
+                    return isNaN(v) || Math.round(v) % 4 === 0;
+                }
+                return true;
             });
         }
 
         return featureCollection;
     }
 
-    // 3. 500mb & 250mb Heights (PVA, Anomaly, or 250mb Wind)
-    if (activeParam === 'pva' || activeParam === 'z500_anom' || activeParam === 'w250' || activeParam === 'z250') {
+    // 3. Pressure-Level Geopotential Heights (PVA, Height Anomalies, Q-Vectors, 250mb Wind)
+    const heightLevel = getHeightContourLevel(viewerParam) || getHeightContourLevel(sourceParam);
+    const isW250 = (viewerParam === 'w250' || viewerParam === 'z250' || activeParam === 'w250' || activeParam === 'z250');
+    const isHeightOverlay = isW250 ||
+                            viewerParam === 'pva' ||
+                            sourceParam === 'pva' ||
+                            /^z\d+(?:_anom)?$/.test(viewerParam) ||
+                            /^qvec_?\d+$/.test(viewerParam);
+    if (isHeightOverlay) {
         const isDarkTheme = stateManager.currentTheme === 'dark';
-        const isW250 = (activeParam === 'w250' || activeParam === 'z250');
 
         const contourColor = isW250
             ? (isDarkTheme ? '#000000' : '#000000')
@@ -177,7 +269,7 @@ function themeContourFeatures(featureCollection, masterData) {
 
         for (const feature of featureCollection.features) {
             if (!feature || !feature.properties) continue;
-            const is540Line = Number(feature.properties.name) === 540;
+            const is540Line = heightLevel === '500' && Number(feature.properties.name) === 540;
             const featureColor = is540Line ? '#2e28a1' : contourColor;
 
             feature.properties.color = featureColor;
@@ -523,7 +615,7 @@ const gpuLayer = {
         const wc = Math.floor((map.getCenter().lng + 180) / 360);
 
         const activeP = (stateManager.activeParam || stateManager.paramConfig?.id || '').toLowerCase();
-        const isWind = activeP.startsWith('w') || activeP.match(/^z\d{3}$/);
+        const isWind = (activeP.startsWith('w') && activeP !== 'w10') || activeP.match(/^z\d{2,3}$/);
         const scaleVal = isWind ? Math.max(0.72, zs.scale) : zs.scale;
         const glowWidth = isWind ? (0.75 * scaleVal) : zs.glow;
 
@@ -950,7 +1042,8 @@ function prepareStep(featureCollection) {
 
 function getStepData(stepNum, masterData, rawStep = stepNum, memberIndex = currentMember) {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    const cacheKey = `${stepNum}_m${memberIndex}_${stateManager.currentTheme || 'light'}`;
+    const viewerParam = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
+    const cacheKey = `${viewerParam}_${stepNum}_m${memberIndex}_${stateManager.currentTheme || 'light'}`;
     if (stepCache.has(cacheKey)) return stepCache.get(cacheKey);
 
     const stepData = masterData.steps[`${stepNum}_m${memberIndex}`] ||
@@ -1192,7 +1285,7 @@ export function initVectorContours(map, onContoursReady = null) {
             map._contoursLowZoom = lowZoom;
 
             const activeParam = (stateManager.paramConfig?.id || stateManager.activeParam || '').toLowerCase();
-            if (activeParam === 'prate' && stateManager.currentStepIndex !== undefined) {
+            if ((activeParam === 'prate' || isMslpOnlyParam(activeParam)) && stateManager.currentStepIndex !== undefined) {
                 const step = stateManager.globalSteps?.[stateManager.currentStepIndex]?.step;
                 if (step !== undefined) {
                     await updateVectorContours(step, true);
@@ -1258,45 +1351,16 @@ async function loadMasterContourFile() {
 
     activeMasterKey = key;
 
-    const urlsToTry = [];
-    const cycleWithZ = runCycle ? (runCycle.endsWith('z') ? runCycle : `${runCycle}z`) : '';
-    const cycleNoZ = runCycle ? runCycle.replace(/z$/, '') : '';
-    const contourParam = (param === 'pva' || param === 'z500_anom')
-        ? 'z500'
-        : (param.startsWith('w') ? param.replace('w', 'z') : param);
-
     const vQuery = (targetDate && runCycle) ? `?v=${targetDate}_${runCycle}` : '';
-
-    if (memberRange && memberRange !== 'm01-m10') {
-        if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json${vQuery}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json${vQuery}`);
-        }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_${contourParam}_contours_${memberRange}.json${vQuery}`);
-    }
-
-    if (param === 'pva' || param === 'z500_anom') {
-        if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
-        }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_z500_contours.json${vQuery}`);
-    } else if (param.startsWith('w')) {
-        const zParam = param.replace('w', 'z');
-        if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
-        }
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_${zParam}_contours.json${vQuery}`);
-    }
-    if (targetDate && runCycle) {
-        if (cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleWithZ}_contours.json${vQuery}`);
-        if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_${targetDate}_${cycleNoZ}_contours.json${vQuery}`);
-    }
-    urlsToTry.push(`${stateManager.BASE_URL}${model}_${param}_contours.json${vQuery}`);
-    if (param === '2t' || param.includes('temp')) {
-        urlsToTry.push(`${stateManager.BASE_URL}${model}_tmp2m_contours.json${vQuery}`);
-    }
+    const urlsToTry = buildContourUrls({
+        baseUrl: stateManager.BASE_URL,
+        model,
+        param,
+        targetDate,
+        runCycle,
+        memberRange,
+        vQuery
+    });
 
     fetchPromise = (async () => {
         for (const contourUrl of urlsToTry) {
@@ -1478,7 +1542,7 @@ function binaryStepToGeoJson(step, masterData, memberIndex = currentMember) {
         type: 'FeatureCollection',
         features: features.map((feature, index) => ({
             ...feature,
-            properties: metadata[index] || {}
+            properties: { ...(metadata[index] || {}) }
         }))
     };
 }
@@ -1537,31 +1601,14 @@ export async function stageContourAsset(manifest, model, param, runObj = null, s
     const key = `${m}_${p}_${targetDate}_${runCycle}_${memberRange}`;
 
     const baseUrl = stateManager.DEFAULT_BASE_URL || stateManager.BASE_URL;
-    const cycleWithZ = runCycle ? (runCycle.endsWith('z') ? runCycle : `${runCycle}z`) : '';
-    const cycleNoZ = runCycle ? runCycle.replace(/z$/, '') : '';
-    const contourParam = (p === 'pva' || p === 'z500_anom') ? 'z500' : (p.startsWith('w') ? p.replace('w', 'z') : p);
-
-    const urlsToTry = [];
-    if (memberRange && memberRange !== 'm01-m10') {
-        if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleWithZ}_contours_${memberRange}.json`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleNoZ}_contours_${memberRange}.json`);
-        }
-        urlsToTry.push(`${baseUrl}${m}_${contourParam}_contours_${memberRange}.json`);
-    }
-    if (p === 'pva' || p === 'z500_anom' || p.startsWith('w')) {
-        if (targetDate && runCycle) {
-            if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleWithZ}_contours.json`);
-            if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${contourParam}_${targetDate}_${cycleNoZ}_contours.json`);
-        }
-        urlsToTry.push(`${baseUrl}${m}_${contourParam}_contours.json`);
-    }
-    if (targetDate && runCycle) {
-        if (cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${p}_${targetDate}_${cycleWithZ}_contours.json`);
-        if (cycleNoZ && cycleNoZ !== cycleWithZ) urlsToTry.push(`${baseUrl}${m}_${p}_${targetDate}_${cycleNoZ}_contours.json`);
-    }
-    urlsToTry.push(`${baseUrl}${m}_${p}_contours.json`);
-    if (p === '2t' || p.includes('temp')) urlsToTry.push(`${baseUrl}${m}_tmp2m_contours.json`);
+    const urlsToTry = buildContourUrls({
+        baseUrl,
+        model: m,
+        param: p,
+        targetDate,
+        runCycle,
+        memberRange
+    });
 
     for (const url of urlsToTry) {
         if (signal?.aborted) return null;
