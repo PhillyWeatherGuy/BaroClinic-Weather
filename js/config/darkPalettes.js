@@ -428,6 +428,45 @@ const CLOUD_COVER_DARK_COLORS = [
 ];
 export const CLOUD_COVER_DARK_PALETTE = createSmoothLinearPalette(CLOUD_COVER_DARK_COLORS, 256);
 
+// 🌌 Dark Mode Vertical Velocity & EPV Palette (Black Carbon purple <-> Organic Carbon orange/cream)
+const OMEGA_SEPV_DARK_COLORS = [
+    "#ffffff", "#f5c2ff", "#d97ef2", "#a841d6", "#6e22a3", "#3c146d", "#1d0a40",
+    "#0b041e",
+    "#2c0d2e", "#5c1934", "#942b2d", "#cb4c2a", "#ee7f3c", "#fdbb68", "#fff2bf"
+];
+
+function createSmoothDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, saturateFrac = 1.0) {
+    const rgb = hexColors.map((h) => {
+        const clean = h.replace('#', '');
+        return [
+            parseInt(clean.slice(0, 2), 16),
+            parseInt(clean.slice(2, 4), 16),
+            parseInt(clean.slice(4, 6), 16)
+        ];
+    });
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    const center = (numEntries - 1) / 2;
+    const maxStop = rgb.length - 1;
+    return Array.from({ length: numEntries }, (_, i) => {
+        const rawT = (i - center) / center;
+        const t = Math.max(-1, Math.min(1, rawT / saturateFrac));
+        const u = Math.sign(t) * Math.pow(Math.abs(t), gamma);
+        const pos = ((u + 1) / 2) * maxStop;
+        const lo = Math.floor(pos);
+        const hi = Math.min(maxStop, lo + 1);
+        const f = pos - lo;
+        const r = rgb[lo][0] + (rgb[hi][0] - rgb[lo][0]) * f;
+        const g = rgb[lo][1] + (rgb[hi][1] - rgb[lo][1]) * f;
+        const b = rgb[lo][2] + (rgb[hi][2] - rgb[lo][2]) * f;
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    });
+}
+
+// Vertical velocity (±50 inside ±70 encoding, smooth quick ramp)
+export const OMEGA_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.7, 50.0 / 70.0);
+// Saturated EPV (±4 inside ±8 encoding, smooth quick ramp)
+export const SEPV_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.6, 4.0 / 8.0);
+
 const RH_SCALE_DARK = [
     [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
     [8, "#554235"], [10, "#6b4a33"], [12, "#785336"], [14, "#865c3a"],
@@ -707,7 +746,10 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return DYNAMIC_TROPOPAUSE_DARK_PALETTE;
     }
     if (id.startsWith('omega')) {
-        return createTemperaturePalette(TEMP_COLORS, TEMP_STOPS_F, 256, manifest);
+        return OMEGA_DARK_PALETTE;
+    }
+    if (id.startsWith('sepv')) {
+        return SEPV_DARK_PALETTE;
     }
     if (id.startsWith('tadv_')) {
         return TEMP_ADV_DARK_PALETTE;

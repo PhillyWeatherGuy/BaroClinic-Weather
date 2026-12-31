@@ -1477,7 +1477,7 @@ function getActiveColorKeySpec() {
         tickValues = [-12, -8, -4, 0, 4, 8, 12];
     } else if (paramId.startsWith('sepv')) {
         tickValues = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
-    } else if (paramId.startsWith('omega') && !isDark) {
+    } else if (paramId.startsWith('omega')) {
         tickValues = [-50, -30, -10, 0, 10, 30, 50];
     } else if (paramId === 'cape') {
         tickValues = [250, 500, 1000, 2000, 3000, 4500, 6000, 8000];
