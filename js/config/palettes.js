@@ -1248,6 +1248,9 @@ const OMEGA_LIGHT_STOPS = OMEGA_LIGHT_LEVELS.slice(0, -1).map((level, index) => 
 ]);
 export const OMEGA_LIGHT_PALETTE = createStoppedPalette(OMEGA_LIGHT_STOPS, -70, 70, 256);
 
+// ⚡ Saturated EPV Palette (uses vertical velocity colors, ±4 PVU inside ±8 encoding, quick ramp)
+export const SEPV_PALETTE = createDivergingPalette(OMEGA_LIGHT_COLORS, 256, 0.6, 4.0 / 8.0);
+
 // ☁️ Light Mode Cloud Cover Palette (0-100%: sky blue -> white -> dark grey)
 const CLOUD_COVER_COLORS = [
     "#3B93E8", //   0% clear sky blue
@@ -1355,6 +1358,9 @@ export function getPaletteForParameter(paramId, manifest = null) {
     }
     if (id.startsWith('omega')) {
         return OMEGA_LIGHT_PALETTE;
+    }
+    if (id.startsWith('sepv')) {
+        return SEPV_PALETTE;
     }
     if (id.startsWith('tadv_')) {
         return TEMP_ADV_PALETTE;
