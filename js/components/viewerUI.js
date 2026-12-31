@@ -1020,9 +1020,19 @@ export function initParameterCategoryBar() {
         if (mbMatch) {
             return { primary: mbMatch[1], unit: 'mb', secondary: mbMatch[2] };
         }
-        const prefixMatch = name.match(/^(\d+m|\d+-(?:Hour|Day)|Total)\s+(.+)$/i);
+        const pvuMatch = name.match(/^(\d+)\s*PVU\s+(.+)$/i);
+        if (pvuMatch) {
+            return { primary: pvuMatch[1], unit: 'PVU', secondary: pvuMatch[2] };
+        }
+        const prefixMatch = name.match(/^(\d+m|\d+-(?:Hour|Day)|Total|Low|Mid|High|Max)\s+(.+)$/i);
         if (prefixMatch) {
             return { primary: prefixMatch[1], unit: '', secondary: prefixMatch[2] };
+        }
+        if (/^Accum\.\s*Max\s+10m\s+(.+)$/i.test(name)) {
+            return { primary: '10m', unit: '', secondary: `Max ${name.replace(/^Accum\.\s*Max\s+10m\s+/i, '')}` };
+        }
+        if (/^Integrated Vapor Transport$/i.test(name)) {
+            return { primary: 'IVT', unit: '', secondary: 'Vapor Transport' };
         }
         if (/^MSLP\s+(.+)$/i.test(name)) {
             return { primary: 'MSLP', unit: '', secondary: name.replace(/^MSLP\s+/i, '') };
