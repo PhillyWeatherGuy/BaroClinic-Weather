@@ -37,7 +37,7 @@ import {
     refreshCityOverlayStyles,
     updateCityPositions 
 } from './layers/cityOverlay.js';
-import { initVectorContours, updateVectorContours, preloadAllContours, setContourActiveMember, getActiveContourFeatures, setContourGridMode, ensureEnsembleContourLayer } from './layers/vectorContours.js';
+import { initVectorContours, updateVectorContours, flushVectorContours, preloadAllContours, setContourActiveMember, getActiveContourFeatures, setContourGridMode, ensureEnsembleContourLayer } from './layers/vectorContours.js';
 import { initPolarMap, updatePolarFrame, updatePolarPalette, showPolarMap, hidePolarMap, clearPolarTextures, zoomPolarAtPoint, setPolarContourFeatures } from './layers/polarMap.js';
 import {
     initHighlightOverlay,
@@ -1275,6 +1275,7 @@ export function applyView(targetView) {
         }
 
         showPolarMap();
+        flushVectorContours();
         setPolarContourFeatures(getActiveContourFeatures());
 
         if (stateManager.activeFrameState) {
@@ -1507,6 +1508,7 @@ export async function renderFrame(globalIdx) {
         if (renderId !== activeRenderId) return;
 
         if (activeView === 'polar') {
+            flushVectorContours();
             setPolarContourFeatures(getActiveContourFeatures());
         // Skip heavy city text overlay in ensemble mode for speed
         } else if (!isEnsembleRangeModel()) {
