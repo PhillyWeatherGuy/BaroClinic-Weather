@@ -92,7 +92,7 @@ const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 76
 
 const map = new maplibregl.Map({
     container: 'map',
-    style: './config/style_default.json',
+    style: './config/map_style_light.json',
     center: [-96.5, 38.5], 
     zoom: isMobileViewport ? 3.2 : 3.8,
     pixelRatio: isMobileViewport ? Math.min(window.devicePixelRatio || 1, 1.75) : (window.devicePixelRatio || 1),
@@ -188,7 +188,7 @@ function initBasemapMap() {
 
     basemapMap = new maplibregl.Map({
         container,
-        style: stateManager.currentMapStyle || './config/style_default.json',
+        style: stateManager.currentMapStyle || './config/map_style_light.json',
         center: map.getCenter(),
         zoom: map.getZoom(),
         bearing: map.getBearing(),
@@ -961,12 +961,12 @@ function readMapBaseColors(keepLineGeometry = false) {
 
     if (map.getLayer('background')) {
         const bg = map.getPaintProperty('background', 'background-color');
-        if (typeof bg === 'string') land = cssColorToHex(bg, land);
+        if (typeof bg === 'string' && !isTransparentCssColor(bg)) land = cssColorToHex(bg, land);
     }
     for (const id of ['water', 'WaterColor', 'ocean_far']) {
         if (map.getLayer(id)) {
             const wc = map.getPaintProperty(id, 'fill-color');
-            if (typeof wc === 'string') {
+            if (typeof wc === 'string' && !isTransparentCssColor(wc)) {
                 water = cssColorToHex(wc, water);
                 break;
             }
@@ -1335,7 +1335,7 @@ export async function applyTheme(theme) {
         if (paramConfig) {
             const targetStyle = theme === 'dark'
                 ? (paramConfig.map_style_dark || './config/style_dark.json')
-                : (paramConfig.map_style_light || './config/style_default.json');
+                : (paramConfig.map_style_light || './config/map_style_light.json');
 
             if (targetStyle) {
                 updateBasemapStyle(targetStyle);
@@ -1736,7 +1736,7 @@ export async function switchAppMode(targetMode) {
                 ? './config/map_style_street.json'
                 : (stateManager.currentTheme === 'dark'
                     ? (stateManager.paramConfig?.map_style_dark || './config/style_dark.json')
-                    : (stateManager.paramConfig?.map_style_light || './config/style_default.json'));
+                    : (stateManager.paramConfig?.map_style_light || './config/map_style_light.json'));
 
         if (stateManager.currentMapStyle !== targetStyle) {
             stateManager.currentMapStyle = targetStyle;
@@ -1868,7 +1868,7 @@ map.on('error', (e) => {
 });
 
 map.on('load', async () => {
-    stateManager.currentMapStyle = './config/style_default.json';
+    stateManager.currentMapStyle = './config/map_style_light.json';
     setBasemapLabelsVisibility(map, false);
     currentStyleBaseColors = readMapBaseColors();
     applyBasemapOverrides();

@@ -538,7 +538,7 @@ export async function restoreSceneToMap(scene, nextScene = null, opts = {}) {
         } else {
             targetStyleUrl = scene.theme === 'dark'
                 ? (scene.paramConfig?.map_style_dark || './config/style_dark.json')
-                : (scene.paramConfig?.map_style_light || scene.paramConfig?.map_style || './config/style_default.json');
+                : (scene.paramConfig?.map_style_light || scene.paramConfig?.map_style || './config/map_style_light.json');
         }
 
         if (stateManager.currentMapStyle !== targetStyleUrl) {
