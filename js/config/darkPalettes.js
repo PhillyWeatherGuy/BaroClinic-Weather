@@ -466,6 +466,9 @@ function createSmoothDivergingPalette(hexColors, numEntries = 256, gamma = 1.0, 
 export const OMEGA_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.7, 50.0 / 70.0);
 // Saturated EPV (±4 inside ±8 encoding, smooth quick ramp)
 export const SEPV_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.6, 4.0 / 8.0);
+// Height Anomalies (same Black Carbon purple <-> Organic Carbon orange/cream scale)
+export const Z500_ANOM_GLOW_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.85, 450.0 / 500.0);
+export const Z100_ANOM_GLOW_DARK_PALETTE = createSmoothDivergingPalette(OMEGA_SEPV_DARK_COLORS, 256, 0.85, 900.0 / 1000.0);
 
 const RH_SCALE_DARK = [
     [0, "#5d626b"], [2, "#4f535c"], [4, "#45464a"], [6, "#3f3a37"],
@@ -782,10 +785,10 @@ export function getPaletteForParameter(paramId, manifest = null) {
         return DARK_LR_ANOM_PALETTE;
     }
     if (id === 'z100_anom' || id === 'z50_anom') {
-        return Z100_ANOM_DARK_PALETTE;
+        return Z100_ANOM_GLOW_DARK_PALETTE;
     }
     if (id === 'z500_anom' || id === 'z850_anom' || id === 'z700_anom') {
-        return Z500_ANOM_PALETTE;
+        return Z500_ANOM_GLOW_DARK_PALETTE;
     }
     if (id.includes('anom')) {
         return Z500_ANOM_PALETTE;
