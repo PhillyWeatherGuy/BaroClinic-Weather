@@ -1592,10 +1592,19 @@ function initModelRunDropdown() {
                 
                 await fetchManifest(isLatest ? null : run);
 
+                const targetPaletteParam = stateManager.activeParam === '2t'
+                    ? '2t'
+                    : (stateManager.paramConfig?.palette || stateManager.activeParam);
+                if (shaderLayerRef && typeof shaderLayerRef.updatePalette === 'function') {
+                    shaderLayerRef.updatePalette(targetPaletteParam);
+                }
+                try { updatePolarPalette(targetPaletteParam); } catch (e) {}
+
                 const bitmap0 = await loadChunkBitmap(0, thisGen);
                 if (shaderLayerRef && thisGen === stateManager.loadGeneration) {
                     shaderLayerRef.preloadChunkTexture(0, bitmap0);
                 }
+
                 
                 if (thisGen !== stateManager.loadGeneration) return;
 
