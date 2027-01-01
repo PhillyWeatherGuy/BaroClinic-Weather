@@ -733,6 +733,15 @@ export async function stageManifestAndChunks(run = null, model = null, param = n
                         outFrames.push(memberFrames);
                     }
                     bitmaps[chunkIdx] = { frames: outFrames, width: frameW, height: frameH, isVolume: true, isEnsemble: true, isRaw: true, hasPtype: Boolean(ptypeBytes) };
+                } else if (!shouldUpscale) {
+                    const frames = [];
+                    const ptypeFrames = ptypeBytes ? [] : null;
+                    for (let f = 0; f < numFrames; f++) {
+                        const s = f * frameSize;
+                        frames.push(bytes.subarray(s, s + frameSize));
+                        if (ptypeBytes) ptypeFrames.push(ptypeBytes.subarray(s, s + frameSize));
+                    }
+                    bitmaps[chunkIdx] = { frames, ptypeFrames, width: frameW, height: frameH, isVolume: true, isRaw: true, hasPtype: Boolean(ptypeBytes) };
                 } else {
                     const outFrames = [];
                     for (let f = 0; f < numFrames; f++) {
