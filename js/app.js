@@ -6,6 +6,7 @@ import { createScalarShaderLayer } from './shaders/scalarShader.js';
 import { createPrecipShaderLayer } from './shaders/precipShader.js';
 import { createPrecipTypeShaderLayer } from './shaders/precipTypeShader.js';
 import { initHubTransition } from './components/homeScreen.js';
+import { initQuickSearch } from './components/quickSearch.js';
 import { createHrrrShaderLayer } from './shaders/hrrrShader.js';
 import { createEnsembleShaderLayer } from './shaders/ensembleShader.js';
 import { 
@@ -1810,6 +1811,8 @@ document.querySelectorAll('.mode-nav-btn').forEach((button) => {
         switchAppMode(button.dataset.mode);
     });
 });
+
+initQuickSearch();
 
 initViewerUI(
     (stepIndex) => {
