@@ -381,8 +381,8 @@ export async function loadChunkBitmap(chunkIndex, currentGen = null) {
                 return volumeObj;
             }
 
-            // Mobile Single-Member Path: zero-copy raw Uint8Array views (avoids ImageBitmap + 2x upscale RAM explosion)
-            if (isMobile) {
+            // Zero-copy raw Uint8Array path (avoids 4x RGBA ImageBitmap + RGBA VRAM explosion, critical for 15km GDPS)
+            if (isMobile || !shouldUpscale) {
                 const frames = [];
                 const ptypeFrames = ptypeBytes ? [] : null;
                 for (let f = 0; f < numFrames; f++) {
