@@ -1382,7 +1382,7 @@ export function initLayer(shaderType = null) {
     }
     if (isEnsembleRangeModel()) {
         // Handled above
-    } else if (stateManager.activeModel === 'hrrr' || stateManager.activeModel === 'rrfs') {
+    } else if (stateManager.manifest?.grid || ['hrrr', 'rrfs', 'rrfs_na', 'rgem', 'hrdps'].includes(stateManager.activeModel)) {
         customShaderLayer = createHrrrShaderLayer(map);
     } else if (chosenShader === 'precipType') {
         customShaderLayer = createPrecipTypeShaderLayer(map);

@@ -2,7 +2,7 @@
 // Native-grid HRRR layer: raw uint8 data in an R8 or RG8 texture with Cell-Confined Bilinear
 // and 5x5 Isotropic Gaussian Curvature Filter interpolation.
 // Works in mercator (2D) and globe (3D) modes.
-import { getPaletteForParameter as getLightPalette } from '../config/palettes.js';
+import { getPaletteForParameter as getLightPalette, FRZR_PALETTE, SLEET_PALETTE, SNOW_PALETTE } from '../config/palettes.js';
 import { getPaletteForParameter as getDarkPalette } from '../config/darkPalettes.js';
 import { stateManager } from '../core/stateManager.js';
 
@@ -324,6 +324,13 @@ export function createHrrrShaderLayer(mapInstance) {
 
             if (this.paletteTex) this.gl.deleteTexture(this.paletteTex);
             this.paletteTex = createPaletteTexture(this.gl, hexArray);
+            const usePratePtype = activeParam === 'prate';
+            if (this.frzrPaletteTex) this.gl.deleteTexture(this.frzrPaletteTex);
+            if (this.sleetPaletteTex) this.gl.deleteTexture(this.sleetPaletteTex);
+            if (this.snowPaletteTex) this.gl.deleteTexture(this.snowPaletteTex);
+            this.frzrPaletteTex = createPaletteTexture(this.gl, usePratePtype ? FRZR_PALETTE : buildFrozenPalette(FRZR_COLORS, 5.0, 47.0));
+            this.sleetPaletteTex = createPaletteTexture(this.gl, usePratePtype ? SLEET_PALETTE : buildFrozenPalette(ICE_COLORS, 5.0, 47.0));
+            this.snowPaletteTex = createPaletteTexture(this.gl, usePratePtype ? SNOW_PALETTE : buildFrozenPalette(SNOW_COLORS, 5.0, 51.5));
             mapInstance.triggerRepaint();
         },
 
@@ -335,11 +342,12 @@ export function createHrrrShaderLayer(mapInstance) {
             const basePalette = (activeParam === 'refc') 
                 ? buildMaueRadarPalette() 
                 : ((stateManager.currentTheme === 'dark' ? getDarkPalette : getLightPalette)(activeParam, stateManager.manifest));
+            const usePratePtype = activeParam === 'prate';
 
             this.paletteTex = createPaletteTexture(gl, basePalette);
-            this.frzrPaletteTex = createPaletteTexture(gl, buildFrozenPalette(FRZR_COLORS, 5.0, 47.0));
-            this.sleetPaletteTex = createPaletteTexture(gl, buildFrozenPalette(ICE_COLORS, 5.0, 47.0));
-            this.snowPaletteTex = createPaletteTexture(gl, buildFrozenPalette(SNOW_COLORS, 5.0, 51.5));
+            this.frzrPaletteTex = createPaletteTexture(gl, usePratePtype ? FRZR_PALETTE : buildFrozenPalette(FRZR_COLORS, 5.0, 47.0));
+            this.sleetPaletteTex = createPaletteTexture(gl, usePratePtype ? SLEET_PALETTE : buildFrozenPalette(ICE_COLORS, 5.0, 47.0));
+            this.snowPaletteTex = createPaletteTexture(gl, usePratePtype ? SNOW_PALETTE : buildFrozenPalette(SNOW_COLORS, 5.0, 51.5));
         },
 
         /** Build per-manifest constants + the mesh covering the HRRR bounds. */
@@ -531,7 +539,7 @@ export function createHrrrShaderLayer(mapInstance) {
 
             gl.disable(gl.DEPTH_TEST);
             gl.enable(gl.BLEND);
-            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
             gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount);
         },
     };
