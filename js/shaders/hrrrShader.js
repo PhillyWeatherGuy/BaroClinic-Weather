@@ -98,7 +98,7 @@ function buildFrozenPalette(colorBins, minDbz, maxDbz) {
 
 /** Mesh over the HRRR bounding box in MapLibre mercator tile space: [x, y] per vertex. */
 function createBoundsMesh(bounds, cols = 96, rows = 64, pad = 0.5) {
-    const x0 = lonToMercX(bounds.west - pad), x1 = lonToMercX(bounds.east + pad);
+    const x0 = lonToMercX(Math.max(bounds.west - pad, -179.99)), x1 = lonToMercX(Math.min(bounds.east + pad, 179.99));
     const y0 = latToMercY(Math.min(bounds.north + pad, 85)), y1 = latToMercY(Math.max(bounds.south - pad, -85));
     const v = [];
     for (let r = 0; r < rows; r++) {
@@ -350,18 +350,78 @@ export function createHrrrShaderLayer(mapInstance) {
             this.snowPaletteTex = createPaletteTexture(gl, usePratePtype ? SNOW_PALETTE : buildFrozenPalette(SNOW_COLORS, 5.0, 51.5));
         },
 
-        /** Build per-manifest constants + the mesh covering the HRRR bounds. */
+        /** Build per-manifest constants + the mesh covering the regional LCC bounds. */
         setupGrid: function (g) {
             if (!g || this.meshBuiltFor === g) return;
-            const R = g.earth_radius, p1 = g.lat_1 * DEG, p0 = g.lat_0 * DEG;
+            const R = g.earth_radius || 6371229.0;
+            const lat1Std = g.lat_1 ?? g.latin1 ?? 38.5;
+            const lat0Std = g.lat_0 ?? lat1Std;
+            const lon0Std = g.lon_0 ?? g.lov ?? -97.5;
+            const p1 = lat1Std * DEG, p0 = lat0Std * DEG, l0 = lon0Std * DEG;
             const n = Math.sin(p1);
             const F = (Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n)) / n;
             const RF = R * F;
+            const rho0 = RF / Math.pow(Math.tan(Math.PI / 4 + p0 / 2), n);
+
+            const nx = g.nx, ny = g.ny;
+            const dx = g.dx;
+            let dy = g.dy;
+            let x0 = g.x0, y0 = g.y0;
+
+            if (x0 === undefined || y0 === undefined) {
+                // GRIB-style SW corner (lat1, lon1); north-to-south raster rows (row 0 = North)
+                const latSw = (g.lat1 ?? lat0Std) * DEG;
+                const lonSw = (g.lon1 ?? lon0Std) * DEG;
+                const rhoSw = RF / Math.pow(Math.tan(Math.PI / 4 + latSw / 2), n);
+                let dLon = (lonSw - l0 + Math.PI) % (2 * Math.PI);
+                if (dLon < 0) dLon += 2 * Math.PI;
+                dLon -= Math.PI;
+                const thetaSw = n * dLon;
+                const xSw = rhoSw * Math.sin(thetaSw);
+                const ySw = rho0 - rhoSw * Math.cos(thetaSw);
+                x0 = xSw;
+                if (g.row_order === 'south_to_north') {
+                    y0 = ySw;
+                } else {
+                    y0 = ySw + (ny - 1) * Math.abs(dy);
+                    dy = -Math.abs(dy);
+                }
+            }
+
+            let bounds = g.bounds;
+            if (!bounds) {
+                const xMin = Math.min(x0, x0 + (nx - 1) * dx);
+                const xMax = Math.max(x0, x0 + (nx - 1) * dx);
+                const yMin = Math.min(y0, y0 + (ny - 1) * dy);
+                const yMax = Math.max(y0, y0 + (ny - 1) * dy);
+                let west = 180, east = -180, south = 90, north = -90;
+                const invSample = (cx, cy) => {
+                    const rho = Math.hypot(cx, rho0 - cy);
+                    const theta = Math.atan2(cx, rho0 - cy);
+                    const latD = (2 * Math.atan(Math.pow(RF / Math.max(1e-6, rho), 1 / n)) - Math.PI / 2) * (180 / Math.PI);
+                    let lonD = (((l0 + theta / n) * (180 / Math.PI) + 180) % 360);
+                    if (lonD < 0) lonD += 360;
+                    lonD -= 180;
+                    if (lonD < west) west = lonD;
+                    if (lonD > east) east = lonD;
+                    if (latD < south) south = latD;
+                    if (latD > north) north = latD;
+                };
+                for (let i = 0; i <= 64; i++) {
+                    const t = i / 64;
+                    invSample(xMin + t * (xMax - xMin), yMin);
+                    invSample(xMin + t * (xMax - xMin), yMax);
+                    invSample(xMin, yMin + t * (yMax - yMin));
+                    invSample(xMax, yMin + t * (yMax - yMin));
+                }
+                bounds = { west, east, south, north };
+            }
+
             this.grid = {
-                nx: g.nx, ny: g.ny, x0: g.x0, y0: g.y0, dx: g.dx, dy: g.dy,
-                lcc: [n, RF, RF / Math.pow(Math.tan(Math.PI / 4 + p0 / 2), n), g.lon_0 * DEG],
+                nx, ny, x0, y0, dx, dy,
+                lcc: [n, RF, rho0, l0],
             };
-            const mesh = createBoundsMesh(g.bounds);
+            const mesh = createBoundsMesh(bounds);
             this.vertexCount = mesh.length / 2;
             this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer);
             this.gl.bufferData(this.gl.ARRAY_BUFFER, mesh, this.gl.STATIC_DRAW);

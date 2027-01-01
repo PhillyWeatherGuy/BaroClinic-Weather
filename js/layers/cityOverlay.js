@@ -144,21 +144,42 @@ refreshCityOverlayStyles();
 function projectHRRRLCC(lon, lat, grid) {
     const DEG = Math.PI / 180;
     const R = grid.earth_radius || 6371229.0;
-    const p1 = (grid.lat_1 ?? 38.5) * DEG;
-    const p0 = (grid.lat_0 ?? 38.5) * DEG;
-    const lon0 = (grid.lon_0 ?? -97.5) * DEG;
+    const lat1Std = grid.lat_1 ?? grid.latin1 ?? 38.5;
+    const lat0Std = grid.lat_0 ?? lat1Std;
+    const lon0Std = grid.lon_0 ?? grid.lov ?? -97.5;
+    const p1 = lat1Std * DEG;
+    const p0 = lat0Std * DEG;
+    const lon0 = lon0Std * DEG;
 
     const n = Math.sin(p1);
     const F = (Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n)) / n;
     const RF = R * F;
     const rho0 = RF / Math.pow(Math.tan(Math.PI / 4 + p0 / 2), n);
 
+    let x0 = grid.x0, y0 = grid.y0, dy = grid.dy;
+    if (x0 === undefined || y0 === undefined) {
+        const latSw = (grid.lat1 ?? lat0Std) * DEG;
+        const lonSw = (grid.lon1 ?? lon0Std) * DEG;
+        const rhoSw = RF / Math.pow(Math.tan(Math.PI / 4 + latSw / 2), n);
+        let dLonSw = (lonSw - lon0 + Math.PI) % (2 * Math.PI);
+        if (dLonSw < 0) dLonSw += 2 * Math.PI;
+        dLonSw -= Math.PI;
+        const thetaSw = n * dLonSw;
+        x0 = rhoSw * Math.sin(thetaSw);
+        const ySw = rho0 - rhoSw * Math.cos(thetaSw);
+        if (grid.row_order === 'south_to_north') {
+            y0 = ySw;
+        } else {
+            y0 = ySw + (grid.ny - 1) * Math.abs(dy);
+            dy = -Math.abs(dy);
+        }
+    }
+
     const lonRad = lon * DEG;
     const latRad = lat * DEG;
-
     const rho = RF / Math.pow(Math.tan(Math.PI / 4 + latRad / 2), n);
-    
-    let dLon = ((lonRad - lon0 + Math.PI) % (2 * Math.PI));
+
+    let dLon = (lonRad - lon0 + Math.PI) % (2 * Math.PI);
     if (dLon < 0) dLon += 2 * Math.PI;
     dLon -= Math.PI;
 
@@ -166,8 +187,8 @@ function projectHRRRLCC(lon, lat, grid) {
     const x = rho * Math.sin(theta);
     const y = rho0 - rho * Math.cos(theta);
 
-    const gridX = (x - grid.x0) / grid.dx;
-    const gridY = (y - grid.y0) / grid.dy;
+    const gridX = (x - x0) / grid.dx;
+    const gridY = (y - y0) / dy;
 
     return { x: gridX, y: gridY };
 }
