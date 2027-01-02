@@ -197,7 +197,6 @@ function mixingRatioGKg(tempK, rhPct, pHpa) {
 }
 
 function wetBulbC(tempK, rhPct) {
-    // Stull (2011) accurate wet-bulb approximation (°C)
     const tc = tempK - 273.15;
     const rh = Math.max(1, Math.min(100, rhPct));
     return (
@@ -207,6 +206,17 @@ function wetBulbC(tempK, rhPct) {
         0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) -
         4.686035
     );
+}
+
+function dewpointAndVpd(tempK, rhPct) {
+    const tc = tempK - 273.15;
+    const rh = Math.max(0.5, Math.min(100, rhPct));
+    const es = 6.112 * Math.exp((17.67 * tc) / (tc + 243.5)); // hPa
+    const e = (rh / 100.0) * es;
+    const lnRatio = Math.log(Math.max(1e-4, e) / 6.112);
+    const tdC = (243.5 * lnRatio) / (17.67 - lnRatio);
+    const vpdHpa = Math.max(0, es - e);
+    return { tdC, vpdHpa };
 }
 
 self.onmessage = async (ev) => {
@@ -282,14 +292,21 @@ self.onmessage = async (ev) => {
         const W_grid = Array.from({ length: L }, () => new Float32Array(N));
         const TH_grid = Array.from({ length: L }, () => new Float32Array(N));
         const THE_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const THES_grid = Array.from({ length: L }, () => new Float32Array(N));
         const SPD_grid = Array.from({ length: L }, () => new Float32Array(N));
         const NORM_grid = Array.from({ length: L }, () => new Float32Array(N));
         const ALONG_grid = Array.from({ length: L }, () => new Float32Array(N));
         const Z_grid = Array.from({ length: L }, () => new Float32Array(N));
         const PV_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const EPV_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const SEPV_grid = Array.from({ length: L }, () => new Float32Array(N));
         const FRONTO_grid = Array.from({ length: L }, () => new Float32Array(N));
         const TADV_grid = Array.from({ length: L }, () => new Float32Array(N));
         const VORT_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const DIV_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const TD_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const TDD_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const VPD_grid = Array.from({ length: L }, () => new Float32Array(N));
         const TW_grid = Array.from({ length: L }, () => new Float32Array(N));
         const Q_grid = Array.from({ length: L }, () => new Float32Array(N));
         const MFLUX_grid = Array.from({ length: L }, () => new Float32Array(N));
@@ -327,15 +344,21 @@ self.onmessage = async (ev) => {
 
                 const spdMs = Math.hypot(u, v);
                 const qVal = mixingRatioGKg(tk, rh, pHpa);
+                const tc = tk - 273.15;
+                const { tdC, vpdHpa } = dewpointAndVpd(tk, rh);
 
-                T_grid[k][i] = tk - 273.15;
+                T_grid[k][i] = tc;
+                TD_grid[k][i] = tdC;
+                TDD_grid[k][i] = Math.max(0, tc - tdC);
+                VPD_grid[k][i] = vpdHpa;
                 RH_grid[k][i] = Math.max(0, Math.min(100, rh));
                 U_grid[k][i] = u;
                 V_grid[k][i] = v;
                 Z_grid[k][i] = z;
-                W_grid[k][i] = w * 10.0; // Pa/s -> ub/s (microbars/sec)
+                W_grid[k][i] = w * 10.0;
                 TH_grid[k][i] = thetaK(tk, pHpa);
                 THE_grid[k][i] = thetaEK(tk, rh, pHpa);
+                THES_grid[k][i] = thetaEK(tk, 100.0, pHpa);
                 TW_grid[k][i] = wetBulbC(tk, rh);
                 Q_grid[k][i] = qVal;
                 MFLUX_grid[k][i] = qVal * spdMs;
@@ -382,8 +405,12 @@ self.onmessage = async (ev) => {
 
                 const fCor = 2 * 7.2921e-5 * Math.sin(toRad(lat));
                 const relVort = dvdx - dudy;
-                VORT_grid[k][i] = relVort * 1e5; // 10^-5 s^-1
-                PV_grid[k][i] = (fCor + relVort) * (lat >= 0 ? 1 : -1);
+                const absVortHemi = (fCor + relVort) * (lat >= 0 ? 1 : -1);
+                VORT_grid[k][i] = relVort * 1e5;
+                DIV_grid[k][i] = (dudx + dvdy) * 1e5;
+                PV_grid[k][i] = absVortHemi;
+                EPV_grid[k][i] = absVortHemi;
+                SEPV_grid[k][i] = absVortHemi;
 
                 const dTdx = (tE - tW) / dxM;
                 const dTdy = (tN - tS) / dyM;
@@ -405,14 +432,20 @@ self.onmessage = async (ev) => {
             const k1 = Math.min(L - 1, k + 1);
             const dpPa = (levels[k1] - levels[k0]) * 100.0;
             for (let i = 0; i < N; i++) {
+                const absV = PV_grid[k][i];
                 const dthdp = (TH_grid[k1][i] - TH_grid[k0][i]) / dpPa;
-                PV_grid[k][i] = -9.80665 * PV_grid[k][i] * dthdp * 1e6;
+                const dthedp = (THE_grid[k1][i] - THE_grid[k0][i]) / dpPa;
+                const dthesdp = (THES_grid[k1][i] - THES_grid[k0][i]) / dpPa;
+
+                PV_grid[k][i] = -9.80665 * absV * dthdp * 1e6;
+                EPV_grid[k][i] = -9.80665 * absV * dthedp * 1e6;
+                SEPV_grid[k][i] = -9.80665 * absV * dthesdp * 1e6;
 
                 const dzKm = Math.max(0.2, (Z_grid[k1][i] - Z_grid[k0][i]) / 1000.0);
-                LAPSE_grid[k][i] = -(T_grid[k1][i] - T_grid[k0][i]) / dzKm; // °C/km
+                LAPSE_grid[k][i] = -(T_grid[k1][i] - T_grid[k0][i]) / dzKm;
                 const du = U_grid[k1][i] - U_grid[k0][i];
                 const dv = V_grid[k1][i] - V_grid[k0][i];
-                SHEAR_grid[k][i] = (Math.hypot(du, dv) * 1.94384) / dzKm; // kt/km
+                SHEAR_grid[k][i] = (Math.hypot(du, dv) * 1.94384) / dzKm;
             }
         }
 
@@ -431,8 +464,9 @@ self.onmessage = async (ev) => {
                 fields: {
                     T: T_grid, RH: RH_grid, U: U_grid, V: V_grid, W: W_grid,
                     TH: TH_grid, THE: THE_grid, SPD: SPD_grid, NORM: NORM_grid,
-                    ALONG: ALONG_grid, PV: PV_grid, FRONTO: FRONTO_grid,
-                    TADV: TADV_grid, VORT: VORT_grid, TW: TW_grid,
+                    ALONG: ALONG_grid, PV: PV_grid, EPV: EPV_grid, SEPV: SEPV_grid,
+                    FRONTO: FRONTO_grid, TADV: TADV_grid, VORT: VORT_grid, DIV: DIV_grid,
+                    TD: TD_grid, TDD: TDD_grid, VPD: VPD_grid, TW: TW_grid,
                     Q: Q_grid, MFLUX: MFLUX_grid, LAPSE: LAPSE_grid, SHEAR: SHEAR_grid
                 }
             }

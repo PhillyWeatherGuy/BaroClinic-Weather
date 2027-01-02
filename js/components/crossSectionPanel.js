@@ -1,6 +1,7 @@
 // js/components/crossSectionPanel.js (PART 1 OF 3)
 import { stateManager } from '../core/stateManager.js';
 import {
+    PALETTES,
     VO_PALETTE,
     CAPE_PALETTE,
     IVT_PALETTE,
@@ -9,6 +10,7 @@ import {
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
 } from '../config/palettes.js';
 import {
+    DARK_PALETTES,
     OMEGA_DARK_PALETTE as DARK_OMEGA_PALETTE,
     W500_PALETTE as DARK_W500_PALETTE,
     SEPV_DARK_PALETTE as DARK_SEPV_PALETTE,
@@ -24,17 +26,23 @@ const CATEGORIES = new Array(
 
 const MODES = new Array(
     { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 6 },
+    { id: 'epv', cat: 'dynamics', field: 'EPV', label: 'EPV', unit: 'PVU', min: -4, max: 4 },
+    { id: 'sepv', cat: 'dynamics', field: 'SEPV', label: 'Saturated EPV', unit: 'PVU', min: -4, max: 4 },
     { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -12, max: 12 },
     { id: 'omega', cat: 'dynamics', field: 'W', label: 'Vertical Velocity (ω)', unit: 'μb/s', min: -25, max: 25 },
     { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 75 },
+    { id: 'div', cat: 'dynamics', field: 'DIV', label: 'Divergence', unit: '10⁻⁵ s⁻¹', min: -15, max: 15 },
 
     { id: 'temp', cat: 'thermo', field: 'T', label: 'Temperature', unit: '°C', min: -40, max: 35 },
     { id: 'thetae', cat: 'thermo', field: 'THE', label: 'Equiv. Potential Temp (θe)', unit: 'K', min: 265, max: 360 },
     { id: 'theta', cat: 'thermo', field: 'TH', label: 'Potential Temp (θ)', unit: 'K', min: 265, max: 365 },
     { id: 'tadv', cat: 'thermo', field: 'TADV', label: 'Temp. Advection', unit: '°C/hr', min: -6, max: 6 },
-    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 4.0, max: 10.5 },
+    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 4.5, max: 10.0 },
 
     { id: 'rh', cat: 'moisture', field: 'RH', label: 'Relative Humidity', unit: '%', min: 0, max: 100 },
+    { id: 'td', cat: 'moisture', field: 'TD', label: 'Dew Point', unit: '°C', min: -40, max: 32 },
+    { id: 'tdd', cat: 'moisture', field: 'TDD', label: 'Dewpoint Depression', unit: '°C', min: 0, max: 30 },
+    { id: 'vpd', cat: 'moisture', field: 'VPD', label: 'Vapor Pressure Deficit', unit: 'hPa', min: 0, max: 35 },
     { id: 'wetbulb', cat: 'moisture', field: 'TW', label: 'Wet-Bulb Temp', unit: '°C', min: -30, max: 25 },
     { id: 'q', cat: 'moisture', field: 'Q', label: 'Specific Humidity', unit: 'g/kg', min: 0, max: 20 },
     { id: 'mflux', cat: 'moisture', field: 'MFLUX', label: 'Moisture Flux', unit: 'g/kg·m/s', min: 0, max: 400 },
@@ -124,6 +132,38 @@ const RH_BANDS = new Array(
     new Array(90, '#047857')
 );
 
+const GWCFC_TD_F_STOPS = new Array(
+    new Array(-41.0, '#996d4d'),
+    new Array(-35.5, '#8e6949'),
+    new Array(-27.5, '#7e5f47'),
+    new Array(-25.5, '#7b5d43'),
+    new Array(-15.5, '#675240'),
+    new Array(-13.5, '#634f3d'),
+    new Array(-0.5,  '#494136'),
+    new Array(0.5,   '#4d4334'),
+    new Array(2.5,   '#564c3c'),
+    new Array(15.0,  '#847b67'),
+    new Array(28.0,  '#bdb89d'),
+    new Array(39.5,  '#f4f2d7'),
+    new Array(40.5,  '#e6f6e6'),
+    new Array(45.5,  '#9cda9b'),
+    new Array(49.5,  '#5ec45f'),
+    new Array(50.0,  '#30ae30'),
+    new Array(51.5,  '#2da32c'),
+    new Array(53.5,  '#228e24'),
+    new Array(56.5,  '#176e16'),
+    new Array(59.5,  '#064e09'),
+    new Array(60.0,  '#61a3af'),
+    new Array(65.0,  '#39656d'),
+    new Array(69.5,  '#132c2b'),
+    new Array(70.0,  '#66669a'),
+    new Array(75.0,  '#47407c'),
+    new Array(79.5,  '#2d1e64'),
+    new Array(80.0,  '#724071'),
+    new Array(87.5,  '#9a667d'),
+    new Array(90.0,  '#a37181')
+);
+
 function getMaueTempColor(tempC) {
     if (tempC < -40) return hexToRgb('#f11ad8');
     let chosen = MAUE_T_HEX.at(0);
@@ -182,6 +222,20 @@ function getPaletteSpec(modeId, isLight) {
     if (modeId === 'rh') {
         return { kind: 'rh', min: 0, max: 100 };
     }
+    if (modeId === 'td') {
+        return { kind: 'gwcfc_td', min: -40, max: 32 };
+    }
+    if (modeId === 'tdd' || modeId === 'vpd') {
+        return { kind: 'gwcfc_dry', min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'epv' || modeId === 'sepv') {
+        const sepvPal = isLight ? (PALETTES.sepv || VO_PALETTE) : (DARK_SEPV_PALETTE || DARK_PALETTES.sepv);
+        return { kind: 'pal', pal: sepvPal, min: -4, max: 4 };
+    }
+    if (modeId === 'div') {
+        const anomPal = isLight ? (PALETTES['2t_anom'] || LIGHT_TEMP_ADV_PALETTE) : (DARK_PALETTES['2t_anom'] || DARK_TEMP_ADV_PALETTE);
+        return { kind: 'pal', pal: anomPal, min: -15, max: 15 };
+    }
     if (modeId === 'norm' || modeId === 'along') {
         return { kind: 'div_wind', min: -100, max: 100 };
     }
@@ -224,6 +278,21 @@ function getModeColor(modeId, val) {
             else break;
         }
         return hexToRgb(chosen, isLight);
+    }
+    if (spec.kind === 'gwcfc_td') {
+        const tempF = (val * 9) / 5 + 32;
+        let chosen = GWCFC_TD_F_STOPS.at(0).at(1);
+        for (let i = 0; i < GWCFC_TD_F_STOPS.length; i++) {
+            if (tempF >= GWCFC_TD_F_STOPS.at(i).at(0)) chosen = GWCFC_TD_F_STOPS.at(i).at(1);
+            else break;
+        }
+        return hexToRgb(chosen, isLight);
+    }
+    if (spec.kind === 'gwcfc_dry') {
+        const revStops = GWCFC_TD_F_STOPS.slice(0, 24).reverse();
+        const norm = Math.max(0, Math.min(1, (val - spec.min) / Math.max(1e-6, spec.max - spec.min)));
+        const idx = Math.min(revStops.length - 1, Math.floor(norm * revStops.length));
+        return hexToRgb(revStops.at(idx).at(1), isLight);
     }
     if (spec.kind === 'rh') {
         let rhHex = RH_BANDS.at(0).at(1);
@@ -699,8 +768,10 @@ function drawCanvas() {
     } else if (mode === 'theta' || mode === 'thetae') {
         const kIsos = new Array(272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340, 345, 350);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, kIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, 'K');
-    } else if (mode === 'tadv' || mode === 'omega') {
+    } else if (mode === 'tadv' || mode === 'omega' || mode === 'div' || mode === 'epv' || mode === 'sepv') {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0), isLight ? '#0f172a' : '#ffffff', 2.0, 1, '');
+    } else if (mode === 'td') {
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(15, 10, 5, 0, -10, -20), isLight ? '#0f172a' : '#ffffff', 2.0, 1, '°C');
     }
 
     // Wind symbols: Circulation Arrows (along), X/O In-Out Markers (norm), or Standard Wind Barbs
@@ -795,6 +866,16 @@ function drawCanvas() {
         }
         if (spec.kind === 'div_wind') {
             return DIVERGING_WIND_BINS.map((pair) => new Array(pair.at(0), pair.at(1)));
+        }
+        if (spec.kind === 'gwcfc_td') {
+            return GWCFC_TD_F_STOPS.map((pair) => new Array(((pair.at(0) - 32) * 5) / 9, pair.at(1)));
+        }
+        if (spec.kind === 'gwcfc_dry') {
+            const revStops = GWCFC_TD_F_STOPS.slice(0, 24).reverse();
+            return revStops.map((pair, idx) => {
+                const v = spec.min + (idx / Math.max(1, revStops.length - 1)) * (spec.max - spec.min);
+                return new Array(v, pair.at(1));
+            });
         }
         if (spec.kind === 'rh') {
             return RH_BANDS.map((pair) => new Array(pair.at(0), pair.at(1)));
@@ -1049,9 +1130,12 @@ export function setCrossSectionError(msg) {
 function describeChartLegend(modeId) {
     const map = {
         pv: 'Shaded: Potential Vorticity (PVU) · Red line: 2 PVU Dynamic Tropopause · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        epv: 'Shaded: Equivalent Potential Vorticity (PVU; <0 = CSI slantwise instability) · Bold line: 0 PVU · Thin lines: θ (K) · Wind barbs (kt)',
+        sepv: 'Shaded: Saturated EPV (PVU; <0 = potential CSI) · Bold line: 0 PVU · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         fronto: 'Shaded: 2D Petterssen Frontogenesis (K/100km/3h) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         omega: 'Shaded: Vertical Velocity ω (μb/s; − = ascent) · Bold line: 0 μb/s · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         vort: 'Shaded: Relative Vorticity (10⁻⁵ s⁻¹) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        div: 'Shaded: Horizontal Divergence (10⁻⁵ s⁻¹; + = divergence, − = convergence) · Bold line: 0 · Thin lines: θ (K) · Wind barbs (kt)',
 
         temp: 'Shaded: Temperature (°C) · Bold lines: Isotherms (30 to −30°C) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         thetae: 'Shaded: Equivalent Potential Temp θe (K) · Bold lines: θe contours (4K) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
@@ -1060,6 +1144,9 @@ function describeChartLegend(modeId) {
         lapse: 'Shaded: Environmental Lapse Rate (°C/km) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
 
         rh: 'Shaded: Relative Humidity (%) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        td: 'Shaded: Dew Point (°C) · Bold lines: Isodrosotherms (°C) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        tdd: 'Shaded: Dewpoint Depression T − Td (°C; lower = nearer saturation) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        vpd: 'Shaded: Vapor Pressure Deficit (hPa; higher = drier air) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         wetbulb: 'Shaded: Wet-Bulb Temp Tw (°C) · Cyan lines: 0°C, −12°C, −18°C Tw · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         q: 'Shaded: Specific Humidity (g/kg) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         mflux: 'Shaded: Moisture Flux q·|V| (g/kg·m/s) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
