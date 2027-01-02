@@ -1,14 +1,13 @@
 // js/components/crossSectionPanel.js (PART 1 OF 3)
 import { stateManager } from '../core/stateManager.js';
-import {
-    PALETTES,
-    VO_PALETTE,
-    CAPE_PALETTE,
-    IVT_PALETTE,
-    OMEGA_LIGHT_PALETTE as LIGHT_OMEGA_PALETTE,
-    W500_PALETTE as LIGHT_W500_PALETTE,
-    TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
-} from '../config/palettes.js';
+import * as lightPalettes from '../config/palettes.js';
+
+const VO_PALETTE = lightPalettes.VO_PALETTE;
+const CAPE_PALETTE = lightPalettes.CAPE_PALETTE;
+const IVT_PALETTE = lightPalettes.IVT_PALETTE;
+const LIGHT_OMEGA_PALETTE = lightPalettes.OMEGA_LIGHT_PALETTE;
+const LIGHT_W500_PALETTE = lightPalettes.W500_PALETTE;
+const LIGHT_TEMP_ADV_PALETTE = lightPalettes.TEMP_ADV_PALETTE;
 import * as darkPalettes from '../config/darkPalettes.js';
 
 const DARK_OMEGA_PALETTE = darkPalettes.OMEGA_DARK_PALETTE;
@@ -228,13 +227,13 @@ function getPaletteSpec(modeId, isLight) {
         return { kind: 'gwcfc_dry', min: mCfg.min, max: mCfg.max };
     }
     if (modeId === 'epv' || modeId === 'sepv') {
-        const sepvPal = isLight ? (PALETTES.sepv || VO_PALETTE) : (DARK_SEPV_PALETTE || DARK_PALETTES.sepv);
-        return { kind: 'pal', pal: sepvPal, min: -4, max: 4 };
+        const lightSepv = lightPalettes.SEPV_PALETTE || lightPalettes.SEPV_LIGHT_PALETTE || VO_PALETTE;
+        return { kind: 'pal', pal: isLight ? lightSepv : DARK_SEPV_PALETTE, min: -4, max: 4 };
     }
     if (modeId === 'div') {
+        const lightAnom = lightPalettes.TEMP_ANOM_PALETTE || lightPalettes.TEMP_ANOMALY_PALETTE || LIGHT_TEMP_ADV_PALETTE;
         const darkAnom = darkPalettes.TEMP_ANOM_DARK_PALETTE || darkPalettes.TEMP_ANOMALY_DARK_PALETTE || DARK_TEMP_ADV_PALETTE;
-        const anomPal = isLight ? (PALETTES['2t_anom'] || LIGHT_TEMP_ADV_PALETTE) : darkAnom;
-        return { kind: 'pal', pal: anomPal, min: -15, max: 15 };
+        return { kind: 'pal', pal: isLight ? lightAnom : darkAnom, min: -15, max: 15 };
     }
     if (modeId === 'norm' || modeId === 'along') {
         return { kind: 'div_wind', min: -100, max: 100 };
