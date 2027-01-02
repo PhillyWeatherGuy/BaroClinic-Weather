@@ -213,8 +213,11 @@ export function isCrossSectionPickingActive() {
 
 export function refreshCrossSection() {
     if (!pointA || !pointB) return;
+    const wasAlreadyOpen = Boolean(document.querySelector('.xsect-panel')?.style.display === 'flex');
     openCrossSectionPanel(activeMode);
-    setCrossSectionLoading();
+    if (!wasAlreadyOpen) {
+        setCrossSectionLoading();
+    }
 
     const stepObj = stateManager.globalSteps?.[stateManager.currentStepIndex];
     const step = stepObj ? stepObj.step : 0;
