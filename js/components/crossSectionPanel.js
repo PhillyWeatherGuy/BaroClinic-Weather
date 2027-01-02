@@ -23,10 +23,10 @@ const CATEGORIES = new Array(
 );
 
 const MODES = new Array(
-    { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 6 },
+    { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 8 },
     { id: 'epv', cat: 'dynamics', field: 'EPV', label: 'EPV', unit: 'PVU', min: -4, max: 4 },
     { id: 'sepv', cat: 'dynamics', field: 'SEPV', label: 'Saturated EPV', unit: 'PVU', min: -4, max: 4 },
-    { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -12, max: 12 },
+    { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -6, max: 6 },
     { id: 'omega', cat: 'dynamics', field: 'W', label: 'Vertical Velocity (ω)', unit: 'μb/s', min: -25, max: 25 },
     { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 75 },
     { id: 'div', cat: 'dynamics', field: 'DIV', label: 'Divergence', unit: '10⁻⁵ s⁻¹', min: -15, max: 15 },
@@ -241,7 +241,11 @@ function getPaletteSpec(modeId, isLight) {
     if (modeId === 'omega') {
         return { kind: 'pal', pal: isLight ? LIGHT_OMEGA_PALETTE : DARK_OMEGA_PALETTE, min: mCfg.min, max: mCfg.max };
     }
-    if (modeId === 'pv' || modeId === 'vort') {
+    if (modeId === 'pv') {
+        const pvPal = VO_PALETTE.map((c) => (!c || c === 'transparent' ? (isLight ? '#e2e8f0' : '#1e293b') : c));
+        return { kind: 'pal', pal: pvPal, min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'vort') {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
     }
     if (modeId === 'lapse') {

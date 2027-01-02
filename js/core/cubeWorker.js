@@ -351,7 +351,60 @@ self.onmessage = async (ev) => {
             sfcP[i] = spPa > 20000 ? spPa / 100.0 : 1013.25;
         }
 
-        const deltaDeg = 0.5;
+        // Helper: evaluates a channel at integer grid node (yy, xx)
+        const sampleNode = (chObj, yy, xx) => {
+            if (!chObj) return NaN;
+            const cy = Math.max(0, Math.min(H - 1, yy));
+            const cx = ((xx % W) + W) % W;
+            const ty = Math.floor(cy / tileH);
+            const tx = Math.floor(cx / tileW);
+            const tile = tilesMap.get(`${ty}_${tx}`);
+            if (!tile) return NaN;
+            const ly = cy - ty * tileH;
+            const lx = cx - tx * tileW;
+            const idx = ((frameIdx * tile.C + chObj.idx) * tile.H + ly) * tile.W + lx;
+            return tile.data[idx] / chObj.scale;
+        };
+
+        // Helper: computes smooth native-grid central-difference horizontal gradients
+        // at integer node (yy, xx), then bilinearly interpolates to (gy, gx)
+        const isLccGrid = Boolean(manifest.grid && manifest.grid.projection === 'lambert_conformal');
+        const rowNorthToSouth = !isLccGrid || manifest.grid.row_order !== 'south_to_north';
+
+        const nodeDerivs = (yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {
+            const cosLat = Math.max(0.15, Math.cos(toRad(latDeg)));
+            const dxM = isLccGrid ? 2.0 * (manifest.grid.dx || 3000.0) : 2.0 * (360.0 / W) * 111320.0 * cosLat;
+            const dyM = isLccGrid ? 2.0 * (manifest.grid.dy || 3000.0) : 2.0 * (180.0 / (H - 1)) * 111320.0;
+            const yNorth = rowNorthToSouth ? yy - 1 : yy + 1;
+            const ySouth = rowNorthToSouth ? yy + 1 : yy - 1;
+
+            const uE = sampleNode(uCh, yy, xx + 1), uW = sampleNode(uCh, yy, xx - 1);
+            const uN = sampleNode(uCh, yNorth, xx), uS = sampleNode(uCh, ySouth, xx);
+            const vE = sampleNode(vCh, yy, xx + 1), vW = sampleNode(vCh, yy, xx - 1);
+            const vN = sampleNode(vCh, yNorth, xx), vS = sampleNode(vCh, ySouth, xx);
+            const tE = sampleNode(tCh, yy, xx + 1), tW = sampleNode(tCh, yy, xx - 1);
+            const tN = sampleNode(tCh, yNorth, xx), tS = sampleNode(tCh, ySouth, xx);
+
+            const dudx = (uE - uW) / dxM;
+            const dudy = (uN - uS) / dyM;
+            const dvdx = (vE - vW) / dxM;
+            const dvdy = (vN - vS) / dyM;
+            const dTdx = (tE - tW) / dxM;
+            const dTdy = (tN - tS) / dyM;
+
+            const pFac = Math.pow(1000.0 / pHpa, 0.2854);
+            const dthdx = dTdx * pFac;
+            const dthdy = dTdy * pFac;
+
+            const relVort = dvdx - dudy;
+            const div = dudx + dvdy;
+            const gradTh = Math.hypot(dthdx, dthdy);
+            const fronto = gradTh > 1e-9
+                ? -(1.0 / gradTh) * (dthdx * (dudx * dthdx + dvdx * dthdy) + dthdy * (dudy * dthdx + dvdy * dthdy)) * 1e5 * 10800.0
+                : 0.0;
+            return { relVort, div, dTdx, dTdy, fronto };
+        };
+
         for (let k = 0; k < L; k++) {
             const pHpa = levels[k];
             const tCh = chMap.get(`t_${pHpa}`);
@@ -364,7 +417,6 @@ self.onmessage = async (ev) => {
             for (let i = 0; i < N; i++) {
                 const { lat, lng, azimuth } = pts[i];
                 const { gx, gy } = latLonToGrid(lat, lng, manifest);
-
                 const tk = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gy, gx) : 273.15;
                 const rh = rhCh ? sampleTileGrid(tilesMap, manifest, frameIdx, rhCh.idx, rhCh.scale, gy, gx) : 50;
                 const u = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gy, gx) : 0;
@@ -400,60 +452,39 @@ self.onmessage = async (ev) => {
                 ALONG_grid[k][i] = (u * sx + v * sy) * 1.94384;
                 NORM_grid[k][i] = (u * nx + v * ny) * 1.94384;
 
-                const cosLat = Math.max(0.15, Math.cos(toRad(lat)));
-                const dxM = 2 * deltaDeg * 111320 * cosLat;
-                const dyM = 2 * deltaDeg * 111320;
+                const y0 = Math.max(0, Math.min(H - 1, Math.floor(gy)));
+                const y1 = Math.max(0, Math.min(H - 1, y0 + 1));
+                const fy = gy - y0;
+                const x0 = ((Math.floor(gx) % W) + W) % W;
+                const x1 = isLccGrid ? Math.min(W - 1, x0 + 1) : (x0 + 1) % W;
+                const fx = gx - Math.floor(gx);
 
-                const gE = latLonToGrid(lat, lng + deltaDeg, manifest);
-                const gW = latLonToGrid(lat, lng - deltaDeg, manifest);
-                const gN = latLonToGrid(Math.min(89.5, lat + deltaDeg), lng, manifest);
-                const gS = latLonToGrid(Math.max(-89.5, lat - deltaDeg), lng, manifest);
+                const d00 = nodeDerivs(y0, x0, lat, pHpa, tCh, uCh, vCh);
+                const d10 = nodeDerivs(y0, x1, lat, pHpa, tCh, uCh, vCh);
+                const d01 = nodeDerivs(y1, x0, lat, pHpa, tCh, uCh, vCh);
+                const d11 = nodeDerivs(y1, x1, lat, pHpa, tCh, uCh, vCh);
 
-                const uN = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gN.gy, gN.gx) : u;
-                const uS = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gS.gy, gS.gx) : u;
-                const vE = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gE.gy, gE.gx) : v;
-                const vW = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gW.gy, gW.gx) : v;
-                const uE = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gE.gy, gE.gx) : u;
-                const uW = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gW.gy, gW.gx) : u;
-                const vN = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gN.gy, gN.gx) : v;
-                const vS = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gS.gy, gS.gx) : v;
+                const bilerp = (key) => {
+                    const top = d00[key] * (1 - fx) + d10[key] * fx;
+                    const bot = d01[key] * (1 - fx) + d11[key] * fx;
+                    return top * (1 - fy) + bot * fy;
+                };
 
-                const tE = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gE.gy, gE.gx) : tk;
-                const tW = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gW.gy, gW.gx) : tk;
-                const tN = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gN.gy, gN.gx) : tk;
-                const tS = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gS.gy, gS.gx) : tk;
-
-                const thE = thetaK(tE, pHpa), thW = thetaK(tW, pHpa);
-                const thN = thetaK(tN, pHpa), thS = thetaK(tS, pHpa);
-
-                const dthdx = (thE - thW) / dxM;
-                const dthdy = (thN - thS) / dyM;
-                const dudx = (uE - uW) / dxM;
-                const dudy = (uN - uS) / dyM;
-                const dvdx = (vE - vW) / dxM;
-                const dvdy = (vN - vS) / dyM;
+                const relVort = bilerp('relVort');
+                const divVal = bilerp('div');
+                const dTdx = bilerp('dTdx');
+                const dTdy = bilerp('dTdy');
+                const frontoVal = bilerp('fronto');
 
                 const fCor = 2 * 7.2921e-5 * Math.sin(toRad(lat));
-                const relVort = dvdx - dudy;
                 const absVortHemi = (fCor + relVort) * (lat >= 0 ? 1 : -1);
                 VORT_grid[k][i] = relVort * 1e5;
-                DIV_grid[k][i] = (dudx + dvdy) * 1e5;
+                DIV_grid[k][i] = divVal * 1e5;
                 PV_grid[k][i] = absVortHemi;
                 EPV_grid[k][i] = absVortHemi;
                 SEPV_grid[k][i] = absVortHemi;
-
-                const dTdx = (tE - tW) / dxM;
-                const dTdy = (tN - tS) / dyM;
-                TADV_grid[k][i] = -(u * dTdx + v * dTdy) * 3600.0; // °C/hr
-
-                const gradTh = Math.hypot(dthdx, dthdy);
-                if (gradTh > 1e-9) {
-                    const fronto = -(1 / gradTh) * (
-                        dthdx * (dudx * dthdx + dvdx * dthdy) +
-                        dthdy * (dudy * dthdx + dvdy * dthdy)
-                    );
-                    FRONTO_grid[k][i] = fronto * 1e5 * 10800;
-                }
+                TADV_grid[k][i] = -(u * dTdx + v * dTdy) * 3600.0;
+                FRONTO_grid[k][i] = frontoVal;
             }
         }
 
