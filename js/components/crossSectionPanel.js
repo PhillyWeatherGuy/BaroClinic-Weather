@@ -329,46 +329,55 @@ function renderHeaderInsetMap() {
     try {
         const liveCanvas = lastMapRef.getCanvas();
         const mc = cachedMapImg || liveCanvas;
-        const mDpr = liveCanvas.width / Math.max(1, liveCanvas.clientWidth);
+        const cssW = Math.max(1, liveCanvas.clientWidth);
+        const cssH = Math.max(1, liveCanvas.clientHeight);
+        const scaleX = liveCanvas.width / cssW;
+        const scaleY = liveCanvas.height / cssH;
 
-        // Compute tight bounding box across all great-circle transect points
+        // Work in uniform CSS pixel space so aspect ratio is 1:1 (zero stretching)
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         const projPts = pts.map((pt) => {
             const pr = lastMapRef.project([pt.lng, pt.lat]);
-            const px = pr.x * mDpr;
-            const py = pr.y * mDpr;
-            if (px < minX) minX = px;
-            if (px > maxX) maxX = px;
-            if (py < minY) minY = py;
-            if (py > maxY) maxY = py;
-            return [px, py];
+            if (pr.x < minX) minX = pr.x;
+            if (pr.x > maxX) maxX = pr.x;
+            if (pr.y < minY) minY = pr.y;
+            if (pr.y > maxY) maxY = pr.y;
+            return new Array(pr.x, pr.y);
         });
 
         const cx = (minX + maxX) * 0.5;
         const cy = (minY + maxY) * 0.5;
         const aspect = w / h;
 
-        // Add 35% breathing room around the transect without expanding to full screen
-        const rawW = Math.max(maxX - minX, 60 * mDpr) * 1.35;
-        const rawH = Math.max(maxY - minY, 40 * mDpr) * 1.35;
+        const rawW = Math.max(maxX - minX, 70) * 1.4;
+        const rawH = Math.max(maxY - minY, 45) * 1.4;
         let spanW = Math.max(rawW, rawH * aspect);
         let spanH = spanW / aspect;
 
         const sx = cx - spanW * 0.5;
         const sy = cy - spanH * 0.5;
 
-        // Clamp source crop to valid canvas bounds while mapping coordinates identically
         const cropX0 = Math.max(0, sx);
         const cropY0 = Math.max(0, sy);
-        const cropX1 = Math.min(liveCanvas.width, sx + spanW);
-        const cropY1 = Math.min(liveCanvas.height, sy + spanH);
+        const cropX1 = Math.min(cssW, sx + spanW);
+        const cropY1 = Math.min(cssH, sy + spanH);
 
         if (cropX1 > cropX0 && cropY1 > cropY0) {
             const dstX = ((cropX0 - sx) / spanW) * w;
             const dstY = ((cropY0 - sy) / spanH) * h;
             const dstW = ((cropX1 - cropX0) / spanW) * w;
             const dstH = ((cropY1 - cropY0) / spanH) * h;
-            ctx.drawImage(mc, cropX0, cropY0, cropX1 - cropX0, cropY1 - cropY0, dstX, dstY, dstW, dstH);
+            ctx.drawImage(
+                mc,
+                cropX0 * scaleX,
+                cropY0 * scaleY,
+                (cropX1 - cropX0) * scaleX,
+                (cropY1 - cropY0) * scaleY,
+                dstX,
+                dstY,
+                dstW,
+                dstH
+            );
         }
 
         const toBox = (idx) => {
@@ -459,11 +468,10 @@ function drawCanvas() {
     const fieldKey = mode === 'pv' ? 'PV' : mode === 'temp' ? 'T' : mode === 'wind' ? 'SPD' : mode === 'fronto' ? 'FRONTO' : 'RH';
     const scalarGrid = fields[fieldKey];
 
-    // Resample to 96 log-pressure rows for smooth color fill & contours
+    // 1) Coarse 96-row grid for fast Marching Squares contours
     const R = 96;
     const regGrid = Array.from({ length: R }, () => new Float32Array(cols));
     const thReg = Array.from({ length: R }, () => new Float32Array(cols));
-    const imgData = ctx.createImageData(cols, R);
 
     for (let r = 0; r < R; r++) {
         const p = yToP(padT + (r / (R - 1)) * plotH);
@@ -473,27 +481,50 @@ function drawCanvas() {
         const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - p) / (levels[k0] - levels[k1]);
 
         for (let c = 0; c < cols; c++) {
-            const val = scalarGrid[k0][c] * (1 - f) + scalarGrid[k1][c] * f;
-            regGrid[r][c] = val;
+            regGrid[r][c] = scalarGrid[k0][c] * (1 - f) + scalarGrid[k1][c] * f;
             thReg[r][c] = fields.TH[k0][c] * (1 - f) + fields.TH[k1][c] * f;
+        }
+    }
+
+    // 2) Full-resolution (plotW x plotH) bilinear scalar interpolation + crisp stepped bin lookup
+    // Produces razor-sharp, smooth curved boundaries between bins with zero pixelation or blending
+    const pw = Math.max(1, Math.round(plotW));
+    const ph = Math.max(1, Math.round(plotH));
+    const hiImg = ctx.createImageData(pw, ph);
+    const hiData = hiImg.data;
+
+    for (let py = 0; py < ph; py++) {
+        const gy = (py / Math.max(1, ph - 1)) * (R - 1);
+        const r0 = Math.floor(gy);
+        const r1 = Math.min(R - 1, r0 + 1);
+        const fy = gy - r0;
+        const row0 = regGrid[r0];
+        const row1 = regGrid[r1];
+
+        for (let px = 0; px < pw; px++) {
+            const gx = (px / Math.max(1, pw - 1)) * (cols - 1);
+            const c0 = Math.floor(gx);
+            const c1 = Math.min(cols - 1, c0 + 1);
+            const fx = gx - c0;
+
+            const top = row0[c0] * (1 - fx) + row0[c1] * fx;
+            const bot = row1[c0] * (1 - fx) + row1[c1] * fx;
+            const val = top * (1 - fy) + bot * fy;
 
             const rgb = getModeColor(mode, val);
-            const idx = (r * cols + c) * 4;
-            imgData.data[idx] = rgb[0];
-            imgData.data[idx + 1] = rgb[1];
-            imgData.data[idx + 2] = rgb[2];
-            imgData.data[idx + 3] = 255;
+            const idx = (py * pw + px) * 4;
+            hiData[idx] = rgb[0];
+            hiData[idx + 1] = rgb[1];
+            hiData[idx + 2] = rgb[2];
+            hiData[idx + 3] = 255;
         }
     }
 
     const off = document.createElement('canvas');
-    off.width = cols;
-    off.height = R;
-    off.getContext('2d').putImageData(imgData, 0, 0);
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    off.width = pw;
+    off.height = ph;
+    off.getContext('2d').putImageData(hiImg, 0, 0);
     ctx.drawImage(off, padL, padT, plotW, plotH);
-    ctx.restore();
 
     // Overlay Isentropes (theta) + Primary Contours
     drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, [270, 280, 290, 300, 310, 320, 330, 340, 350, 360], isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2);
@@ -564,22 +595,42 @@ function drawCanvas() {
         ctx.fillText(`${Math.round(d)} km`, x, padT + plotH + 8);
     }
 
-    // Right Vertical Colorbar
-    const cbX = padL + plotW + 10, cbW = 12;
-    for (let py = 0; py < plotH; py++) {
-        const val = modeCfg.max - (py / plotH) * (modeCfg.max - modeCfg.min);
-        const rgb = getModeColor(mode, val);
+    // Right Vertical Colorbar — evenly spaced discrete bins + clean whole/tenth labels
+    const cbX = padL + plotW + 10, cbW = 14;
+    const binLists = {
+        pv: new Array(0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0),
+        temp: new Array(-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35),
+        wind: new Array(0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 175, 200),
+        fronto: new Array(-12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12),
+        rh: new Array(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+    };
+    const bins = binLists[mode] || binLists.pv;
+    const nBins = bins.length - 1;
+    const binH = plotH / nBins;
+
+    for (let b = 0; b < nBins; b++) {
+        // Top of bar = highest value, bottom = lowest value
+        const binIdx = nBins - 1 - b;
+        const midVal = (bins[binIdx] + bins[binIdx + 1]) * 0.5;
+        const rgb = getModeColor(mode, midVal);
         ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-        ctx.fillRect(cbX, padT + py, cbW, 1.5);
+        ctx.fillRect(cbX, padT + b * binH, cbW, Math.ceil(binH));
     }
+
+    ctx.strokeStyle = isLight ? '#64748b' : '#64748b';
+    ctx.lineWidth = 1;
     ctx.strokeRect(cbX, padT, cbW, plotH);
+
+    ctx.fillStyle = isLight ? '#1e293b' : '#cbd5e1';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = '600 10px monospace';
-    for (let i = 0; i <= 4; i++) {
-        const f = i / 4;
-        const val = modeCfg.max - f * (modeCfg.max - modeCfg.min);
-        ctx.fillText(String(Math.round(val * 10) / 10), cbX + cbW + 4, padT + f * plotH);
+    ctx.font = '600 10px Roboto, sans-serif';
+    const labelStride = nBins > 12 ? 2 : 1;
+    for (let i = 0; i <= nBins; i += labelStride) {
+        const val = bins[nBins - i];
+        const y = padT + i * binH;
+        const fmt = Number.isInteger(val) ? String(val) : val.toFixed(1);
+        ctx.fillText(fmt, cbX + cbW + 5, y);
     }
 
     // Interactive Hover Readout
