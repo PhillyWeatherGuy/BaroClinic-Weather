@@ -373,17 +373,17 @@ self.onmessage = async (ev) => {
 
         const derivCache = new Map();
 
-        // 5x5 synoptic Gaussian filter (NaN-safe) to suppress terrain/gravity-wave noise
-        const gWeights = new Array(1, 4, 6, 4, 1);
+        // Exact match to diagnostics.py smooth_2d(sigma=1.1) -> 7x7 Gaussian kernel (radius 3)
+        const g1d = new Array(-3, -2, -1, 0, 1, 2, 3).map((d) => Math.exp(-(d * d) / (2.0 * 1.1 * 1.1)));
         const sampleSmooth = (chObj, yy, xx) => {
             let sum = 0.0;
             let wt = 0.0;
-            for (let dy = -2; dy <= 2; dy++) {
-                const wy = gWeights[dy + 2];
-                for (let dx = -2; dx <= 2; dx++) {
+            for (let dy = -3; dy <= 3; dy++) {
+                const wy = g1d[dy + 3];
+                for (let dx = -3; dx <= 3; dx++) {
                     const v = sampleNode(chObj, yy + dy, xx + dx);
                     if (Number.isFinite(v)) {
-                        const w2 = wy * gWeights[dx + 2];
+                        const w2 = wy * g1d[dx + 3];
                         sum += v * w2;
                         wt += w2;
                     }
@@ -392,23 +392,25 @@ self.onmessage = async (ev) => {
             return wt > 0 ? sum / wt : NaN;
         };
 
+        // Exact match to diagnostics.py compute_temp_advection_and_frontogenesis
         const nodeDerivs = (kIdx, yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {
             const cKey = (kIdx * 65536 + yy) * 65536 + xx;
             const hit = derivCache.get(cKey);
             if (hit) return hit;
 
-            const cosLat = Math.max(0.15, Math.cos(toRad(latDeg)));
-            // Use 2-grid-cell span (4*dx) on smoothed field to match synoptic frontogenesis scale
-            const stepCells = isLccGrid ? 4 : 2;
+            const cosLat = Math.max(0.08, Math.cos(toRad(latDeg)));
+            const stepCells = isLccGrid ? 2 : 1;
             const dxM = isLccGrid
                 ? 2.0 * stepCells * (manifest.grid.dx || 3000.0)
-                : 2.0 * stepCells * (360.0 / W) * 111320.0 * cosLat;
+                : 2.0 * stepCells * (360.0 / W) * 6371229.0 * (Math.PI / 180.0) * cosLat;
             const dyM = isLccGrid
                 ? 2.0 * stepCells * (manifest.grid.dy || 3000.0)
-                : 2.0 * stepCells * (180.0 / (H - 1)) * 111320.0;
+                : 2.0 * stepCells * (180.0 / (H - 1)) * 6371229.0 * (Math.PI / 180.0);
             const yNorth = rowNorthToSouth ? yy - stepCells : yy + stepCells;
             const ySouth = rowNorthToSouth ? yy + stepCells : yy - stepCells;
 
+            const uC = sampleSmooth(uCh, yy, xx);
+            const vC = sampleSmooth(vCh, yy, xx);
             const uE = sampleSmooth(uCh, yy, xx + stepCells), uW = sampleSmooth(uCh, yy, xx - stepCells);
             const uN = sampleSmooth(uCh, yNorth, xx), uS = sampleSmooth(uCh, ySouth, xx);
             const vE = sampleSmooth(vCh, yy, xx + stepCells), vW = sampleSmooth(vCh, yy, xx - stepCells);
@@ -423,17 +425,14 @@ self.onmessage = async (ev) => {
             const dTdx = (tE - tW) / dxM;
             const dTdy = (tN - tS) / dyM;
 
-            const pFac = Math.pow(1000.0 / pHpa, 0.2854);
-            const dthdx = dTdx * pFac;
-            const dthdy = dTdy * pFac;
-
+            const advChr = -(uC * dTdx + vC * dTdy) * 3600.0;
             const relVort = dvdx - dudy;
             const div = dudx + dvdy;
-            const gradTh = Math.hypot(dthdx, dthdy);
-            const fronto = gradTh > 1e-9
-                ? -(1.0 / gradTh) * (dthdx * (dudx * dthdx + dvdx * dthdy) + dthdy * (dudy * dthdx + dvdy * dthdy)) * 1e5 * 10800.0
+            const gradMag = Math.hypot(dTdx, dTdy);
+            const fronto = gradMag > 1e-6
+                ? -(1.0 / Math.max(1e-7, gradMag)) * (dTdx * (dudx * dTdx + dvdx * dTdy) + dTdy * (dudy * dTdx + dvdy * dTdy)) * 1e5 * 10800.0
                 : 0.0;
-            const res = { relVort, div, dTdx, dTdy, fronto };
+            const res = { relVort, div, advChr, fronto };
             derivCache.set(cKey, res);
             return res;
         };
@@ -505,8 +504,7 @@ self.onmessage = async (ev) => {
 
                 const relVort = bilerp('relVort');
                 const divVal = bilerp('div');
-                const dTdx = bilerp('dTdx');
-                const dTdy = bilerp('dTdy');
+                const advChrVal = bilerp('advChr');
                 const frontoVal = bilerp('fronto');
 
                 const fCor = 2 * 7.2921e-5 * Math.sin(toRad(lat));
@@ -516,7 +514,7 @@ self.onmessage = async (ev) => {
                 PV_grid[k][i] = absVortHemi;
                 EPV_grid[k][i] = absVortHemi;
                 SEPV_grid[k][i] = absVortHemi;
-                TADV_grid[k][i] = -(u * dTdx + v * dTdy) * 3600.0;
+                TADV_grid[k][i] = advChrVal;
                 FRONTO_grid[k][i] = frontoVal;
             }
         }

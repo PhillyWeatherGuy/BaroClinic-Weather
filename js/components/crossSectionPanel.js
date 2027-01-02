@@ -26,7 +26,7 @@ const MODES = new Array(
     { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 12 },
     { id: 'epv', cat: 'dynamics', field: 'EPV', label: 'EPV', unit: 'PVU', min: -4, max: 4 },
     { id: 'sepv', cat: 'dynamics', field: 'SEPV', label: 'Saturated EPV', unit: 'PVU', min: -4, max: 4 },
-    { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -6, max: 6 },
+    { id: 'fronto', cat: 'dynamics', field: 'TADV', label: 'Frontogenesis & Temp Adv.', unit: '°C/hr', min: -8, max: 8 },
     { id: 'omega', cat: 'dynamics', field: 'W', label: 'Vertical Velocity (ω)', unit: 'μb/s', min: -25, max: 25 },
     { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 75 },
     { id: 'div', cat: 'dynamics', field: 'DIV', label: 'Divergence', unit: '10⁻⁵ s⁻¹', min: -15, max: 15 },
@@ -282,7 +282,7 @@ function getPaletteSpec(modeId, isLight) {
         return { kind: 'pv_bins', min: 0, max: 12 };
     }
     if (modeId === 'fronto') {
-        return { kind: 'fronto_bins', min: -6, max: 6 };
+        return { kind: 'pal', pal: isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE, min: -8, max: 8 };
     }
     if (modeId === 'vort') {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
@@ -832,8 +832,22 @@ function drawCanvas() {
     off.getContext('2d').putImageData(hiImg, 0, 0);
     ctx.drawImage(off, padL, padT, plotW, plotH);
 
+    // Helper to resample any vertical field onto the R x cols log-pressure grid
+    const resampleToReg = (srcField) => Array.from({ length: R }, (_, r) => {
+        const p = yToP(padT + (r / (R - 1)) * plotH);
+        let k1 = 1;
+        while (k1 < levels.length - 1 && levels[k1] > p) k1++;
+        const k0 = Math.max(0, k1 - 1);
+        const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - p) / (levels[k0] - levels[k1]);
+        const row = new Float32Array(cols);
+        for (let c = 0; c < cols; c++) row[c] = srcField[k0][c] * (1 - f) + srcField[k1][c] * f;
+        return row;
+    });
+
     // Overlay Isentropes (theta in K) + Primary Contours
-    drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, new Array(270, 280, 290, 300, 310, 320, 330, 340, 350, 360), isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2, 'K');
+    if (mode !== 'fronto') {
+        drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, new Array(270, 280, 290, 300, 310, 320, 330, 340, 350, 360), isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2, 'K');
+    }
     if (mode === 'pv') {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(2.0), '#dc2626', 2.2, 1, ' PVU');
     } else if (mode === 'temp') {
@@ -845,18 +859,13 @@ function drawCanvas() {
         const windIsos = new Array(-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, windIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, ' kt');
     } else if (mode === 'fronto') {
-        const theReg = Array.from({ length: R }, (_, r) => {
-            const p = yToP(padT + (r / (R - 1)) * plotH);
-            let k1 = 1;
-            while (k1 < levels.length - 1 && levels[k1] > p) k1++;
-            const k0 = Math.max(0, k1 - 1);
-            const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - p) / (levels[k0] - levels[k1]);
-            const row = new Float32Array(cols);
-            for (let c = 0; c < cols; c++) row[c] = fields.THE[k0][c] * (1 - f) + fields.THE[k1][c] * f;
-            return row;
-        });
+        const theReg = resampleToReg(fields.THE);
+        const fgenReg = resampleToReg(fields.FRONTO);
+        const tReg = resampleToReg(fields.T);
         const theIsos = new Array(280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340);
-        drawMarchingContours(ctx, theReg, R, cols, padL, padT, plotW, plotH, theIsos, '#db2777', 1.5, 1, 'K');
+        drawMarchingContours(ctx, theReg, R, cols, padL, padT, plotW, plotH, theIsos, isLight ? 'rgba(15,23,42,0.42)' : 'rgba(255,255,255,0.42)', 1.0, 2, 'K');
+        drawMarchingContours(ctx, tReg, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#0284c7', 1.7, 1, '°C');
+        drawMarchingContours(ctx, fgenReg, R, cols, padL, padT, plotW, plotH, new Array(0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0), '#e11d48', 2.2, 1, '');
     } else if (mode === 'theta' || mode === 'thetae') {
         const kIsos = new Array(272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340, 345, 350);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, kIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, 'K');
@@ -1230,7 +1239,7 @@ function describeChartLegend(modeId) {
         pv: 'Shaded: Potential Vorticity (PVU) · Red line: 2 PVU Dynamic Tropopause · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         epv: 'Shaded: Equivalent Potential Vorticity (PVU; <0 = CSI slantwise instability) · Bold line: 0 PVU · Thin lines: θ (K) · Wind barbs (kt)',
         sepv: 'Shaded: Saturated EPV (PVU; <0 = potential CSI) · Bold line: 0 PVU · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
-        fronto: 'Shaded: 2D Petterssen Frontogenesis (K/100km/3h) · Pink lines: Equiv. Potential Temp θe (K) · Thin lines: θ (K) · Wind barbs (kt)',
+        fronto: 'Shaded: Temp. Advection (°C/hr) · Pink lines: Frontogenesis (K/100km/3h) · Blue lines: 0°C/−12°C/−18°C · Thin lines: θe (K)',
         omega: 'Shaded: Vertical Velocity ω (μb/s; − = ascent) · Bold line: 0 μb/s · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         vort: 'Shaded: Relative Vorticity (10⁻⁵ s⁻¹) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         div: 'Shaded: Horizontal Divergence (10⁻⁵ s⁻¹; + = divergence, − = convergence) · Bold line: 0 · Thin lines: θ (K) · Wind barbs (kt)',
