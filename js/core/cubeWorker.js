@@ -1,0 +1,391 @@
+// js/core/cubeWorker.js (PART 1 OF 2 — paste Part 2 directly below this)
+const manifestCache = new Map();
+const tileCache = new Map();
+
+function toRad(deg) { return (deg * Math.PI) / 180; }
+function toDeg(rad) { return (rad * 180) / Math.PI; }
+
+function haversineKm(lon1, lat1, lon2, lat2) {
+    const R = 6371.0088;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function greatCirclePoints(a, b, n) {
+    const lat1 = toRad(a.lat), lon1 = toRad(a.lng);
+    const lat2 = toRad(b.lat), lon2 = toRad(b.lng);
+    const d = 2 * Math.asin(Math.min(1, Math.sqrt(
+        Math.sin((lat2 - lat1) / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin((lon2 - lon1) / 2) ** 2
+    )));
+    const pts = [];
+    const totalKm = haversineKm(a.lng, a.lat, b.lng, b.lat);
+    if (d < 1e-7) {
+        for (let i = 0; i < n; i++) pts.push({ lng: a.lng, lat: a.lat, distKm: 0, azimuth: 90 });
+        return { pts, totalKm: 0 };
+    }
+    const sinD = Math.sin(d);
+    for (let i = 0; i < n; i++) {
+        const f = n === 1 ? 0 : i / (n - 1);
+        const A = Math.sin((1 - f) * d) / sinD;
+        const B = Math.sin(f * d) / sinD;
+        const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+        const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+        const lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+        const lng = toDeg(Math.atan2(y, x));
+        pts.push({ lng, lat, distKm: f * totalKm, azimuth: 90 });
+    }
+    for (let i = 0; i < n; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[Math.min(n - 1, i + 1)];
+        const y = Math.sin(toRad(p1.lng - p0.lng)) * Math.cos(toRad(p1.lat));
+        const x = Math.cos(toRad(p0.lat)) * Math.sin(toRad(p1.lat)) -
+            Math.sin(toRad(p0.lat)) * Math.cos(toRad(p1.lat)) * Math.cos(toRad(p1.lng - p0.lng));
+        pts[i].azimuth = (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+    return { pts, totalKm };
+}
+
+async function gunzipBuffer(buf) {
+    const bytes = new Uint8Array(buf);
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+        const stream = new Response(buf).body.pipeThrough(new DecompressionStream('gzip'));
+        return await new Response(stream).arrayBuffer();
+    }
+    return buf;
+}
+
+async function loadCubeManifest(baseUrl, model, date, cycle) {
+    const cleanModel = (model || 'gfs').toLowerCase();
+    const urls = [];
+    if (date && cycle) {
+        urls.push(`${baseUrl}${cleanModel}_cube_${date}_${cycle.toLowerCase()}_manifest.json`);
+    }
+    urls.push(`${baseUrl}${cleanModel}_cube_manifest.json`);
+
+    for (const url of urls) {
+        if (manifestCache.has(url)) return manifestCache.get(url);
+        try {
+            const resp = await fetch(url);
+            if (resp.ok) {
+                const json = await resp.json();
+                manifestCache.set(url, json);
+                return json;
+            }
+        } catch (e) {}
+    }
+    throw new Error(`No vertical cube manifest found for ${cleanModel.toUpperCase()} yet.`);
+}
+
+async function loadDecodedTile(baseUrl, block, ty, tx, numChannels, tileH, tileW) {
+    const tyStr = String(ty).padStart(2, '0');
+    const txStr = String(tx).padStart(2, '0');
+    const fname = `${block.prefix}_y${tyStr}_x${txStr}.bin.gz`;
+    const cacheKey = `${baseUrl}${fname}`;
+    if (tileCache.has(cacheKey)) return tileCache.get(cacheKey);
+
+    const resp = await fetch(cacheKey);
+    if (!resp.ok) throw new Error(`Missing cube tile ${fname} (${resp.status})`);
+    const rawBuf = await gunzipBuffer(await resp.arrayBuffer());
+    const delta = new Int16Array(rawBuf);
+
+    const T = block.frame_count || (block.forecast_steps || []).length || 1;
+    const stepStride = numChannels * tileH * tileW;
+    const decoded = new Int16Array(delta.length);
+
+    if (delta.length >= stepStride) {
+        decoded.set(delta.subarray(0, stepStride), 0);
+        for (let t = 1; t < T; t++) {
+            const prevOff = (t - 1) * stepStride;
+            const curOff = t * stepStride;
+            for (let i = 0; i < stepStride; i++) {
+                decoded[curOff + i] = decoded[prevOff + i] + delta[curOff + i];
+            }
+        }
+    }
+
+    const tileObj = { data: decoded, T, C: numChannels, H: tileH, W: tileW };
+    tileCache.set(cacheKey, tileObj);
+    if (tileCache.size > 240) {
+        const firstKey = tileCache.keys().next().value;
+        tileCache.delete(firstKey);
+    }
+    return tileObj;
+}
+// js/core/cubeWorker.js (PART 2 OF 2)
+function latLonToGrid(lat, lon, manifest) {
+    const H = manifest.grid_shape[0];
+    const W = manifest.grid_shape[1];
+    const latRange = manifest.lat_range || [90, -90];
+    const lonRange = manifest.lon_range || [-180, 179.75];
+    const latMax = latRange[0], latMin = latRange[1];
+    const lonMin = lonRange[0];
+
+    let normLon = lon;
+    while (normLon < lonMin) normLon += 360;
+    while (normLon >= lonMin + 360) normLon -= 360;
+
+    const dLat = (latMax - latMin) / (H - 1);
+    const dLon = 360 / W;
+
+    const gy = Math.max(0, Math.min(H - 1, (latMax - lat) / dLat));
+    const gx = Math.max(0, Math.min(W - 1, (normLon - lonMin) / dLon));
+    return { gx, gy };
+}
+
+function sampleTileGrid(tilesMap, manifest, frameIdx, chIdx, chScale, gy, gx) {
+    const H = manifest.grid_shape[0];
+    const W = manifest.grid_shape[1];
+    const tShape = manifest.tile_shape ||;
+    const tileH = tShape[0], tileW = tShape[1];
+
+    const y0 = Math.max(0, Math.min(H - 1, Math.floor(gy)));
+    const y1 = Math.max(0, Math.min(H - 1, y0 + 1));
+    const fy = gy - y0;
+
+    const x0 = ((Math.floor(gx) % W) + W) % W;
+    const x1 = (x0 + 1) % W;
+    const fx = gx - Math.floor(gx);
+
+    const getVal = (yy, xx) => {
+        const ty = Math.floor(yy / tileH);
+        const tx = Math.floor(xx / tileW);
+        const tile = tilesMap.get(`${ty}_${tx}`);
+        if (!tile) return NaN;
+        const ly = yy - ty * tileH;
+        const lx = xx - tx * tileW;
+        const idx = ((frameIdx * tile.C + chIdx) * tile.H + ly) * tile.W + lx;
+        return tile.data[idx] / chScale;
+    };
+
+    const v00 = getVal(y0, x0);
+    const v10 = getVal(y0, x1);
+    const v01 = getVal(y1, x0);
+    const v11 = getVal(y1, x1);
+
+    const top = v00 * (1 - fx) + v10 * fx;
+    const bot = v01 * (1 - fx) + v11 * fx;
+    return top * (1 - fy) + bot * fy;
+}
+
+function thetaK(tempK, pHpa) {
+    return tempK * Math.pow(1000.0 / pHpa, 0.2854);
+}
+
+function thetaEK(tempK, rhPct, pHpa) {
+    const tc = tempK - 273.15;
+    const rh = Math.max(1, Math.min(100, rhPct));
+    const es = 6.112 * Math.exp((17.67 * tc) / (tc + 243.5));
+    const e = (rh / 100) * es;
+    const r = (0.622 * e) / Math.max(10, pHpa - e);
+    const td = (243.5 * Math.log(e / 6.112)) / (17.67 - Math.log(e / 6.112));
+    const tl = 1 / (1 / (td + 273.15 - 56) + Math.log(tempK / (td + 273.15)) / 800) + 56;
+    const thDL = tempK * Math.pow(1000 / (pHpa - e), 0.2854) * Math.pow(tempK / tl, 0.28 * r);
+    return thDL * Math.exp((3036 / tl - 1.78) * r * (1 + 0.448 * r));
+}
+
+self.onmessage = async (ev) => {
+    const { reqId, baseUrl, model, date, cycle, step, pointA, pointB, mode } = ev.data;
+    try {
+        const manifest = await loadCubeManifest(baseUrl, model, date, cycle);
+        const blocks = manifest.blocks || [];
+        let targetBlock = blocks[0];
+        let frameIdx = 0;
+
+        for (const blk of blocks) {
+            const idx = (blk.forecast_steps || []).indexOf(Number(step));
+            if (idx !== -1) {
+                targetBlock = blk;
+                frameIdx = idx;
+                break;
+            }
+        }
+        if (!targetBlock) throw new Error(`Forecast step F${String(step).padStart(3, '0')} not in cube manifest.`);
+
+        const N = 160;
+        const { pts, totalKm } = greatCirclePoints(pointA, pointB, N);
+
+        const H = manifest.grid_shape[0];
+        const W = manifest.grid_shape[1];
+        const tShape = manifest.tile_shape ||;
+        const tileH = tShape[0], tileW = tShape[1];
+        const neededTiles = new Set();
+
+        const padDeg = 1.0;
+        const dLat = 180 / (H - 1);
+        const dLon = 360 / W;
+        const padY = Math.ceil(padDeg / dLat);
+        const padX = Math.ceil(padDeg / dLon);
+
+        for (const p of pts) {
+            const { gx, gy } = latLonToGrid(p.lat, p.lng, manifest);
+            const yMin = Math.max(0, Math.floor(gy) - padY);
+            const yMax = Math.min(H - 1, Math.ceil(gy) + padY);
+            for (let yy = yMin; yy <= yMax; yy += Math.max(1, Math.floor(tileH / 2))) {
+                const ty = Math.floor(yy / tileH);
+                for (let dx = -padX; dx <= padX; dx += Math.max(1, Math.floor(tileW / 2))) {
+                    const xx = (((Math.floor(gx) + dx) % W) + W) % W;
+                    const tx = Math.floor(xx / tileW);
+                    neededTiles.add(`${ty}_${tx}`);
+                }
+            }
+            const ty0 = Math.floor(Math.floor(gy) / tileH);
+            const tx0 = Math.floor((((Math.floor(gx) % W) + W) % W) / tileW);
+            neededTiles.add(`${ty0}_${tx0}`);
+        }
+
+        const chMap = new Map();
+        (manifest.channels || []).forEach((c, idx) => chMap.set(c.name, { idx, scale: c.scale }));
+
+        const tilesMap = new Map();
+        await Promise.all(Array.from(neededTiles).map(async (key) => {
+            const parts = key.split('_').map(Number);
+            const ty = parts[0], tx = parts[1];
+            const actualH = Math.min(tileH, H - ty * tileH);
+            const actualW = Math.min(tileW, W - tx * tileW);
+            const tObj = await loadDecodedTile(baseUrl, targetBlock, ty, tx, manifest.channels.length, actualH, actualW);
+            tilesMap.set(key, tObj);
+        }));
+
+        const levels = manifest.levels ||;
+        const L = levels.length;
+
+        const T_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const RH_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const U_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const V_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const W_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const TH_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const THE_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const SPD_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const NORM_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const ALONG_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const PV_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const FRONTO_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const sfcP = new Float32Array(N);
+
+        const spInfo = chMap.get('sp');
+        for (let i = 0; i < N; i++) {
+            const { gx, gy } = latLonToGrid(pts[i].lat, pts[i].lng, manifest);
+            const spPa = spInfo ? sampleTileGrid(tilesMap, manifest, frameIdx, spInfo.idx, spInfo.scale, gy, gx) : 101325;
+            sfcP[i] = spPa > 20000 ? spPa / 100.0 : 1013.25;
+        }
+
+        const deltaDeg = 0.5;
+        for (let k = 0; k < L; k++) {
+            const pHpa = levels[k];
+            const tCh = chMap.get(`t_${pHpa}`);
+            const rhCh = chMap.get(`rh_${pHpa}`);
+            const uCh = chMap.get(`u_${pHpa}`);
+            const vCh = chMap.get(`v_${pHpa}`);
+            const wCh = chMap.get(`w_${pHpa}`);
+
+            for (let i = 0; i < N; i++) {
+                const { lat, lng, azimuth } = pts[i];
+                const { gx, gy } = latLonToGrid(lat, lng, manifest);
+
+                const tk = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gy, gx) : 273.15;
+                const rh = rhCh ? sampleTileGrid(tilesMap, manifest, frameIdx, rhCh.idx, rhCh.scale, gy, gx) : 50;
+                const u = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gy, gx) : 0;
+                const v = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gy, gx) : 0;
+                const w = wCh ? sampleTileGrid(tilesMap, manifest, frameIdx, wCh.idx, wCh.scale, gy, gx) : 0;
+
+                T_grid[k][i] = tk - 273.15;
+                RH_grid[k][i] = Math.max(0, Math.min(100, rh));
+                U_grid[k][i] = u;
+                V_grid[k][i] = v;
+                W_grid[k][i] = w;
+                TH_grid[k][i] = thetaK(tk, pHpa);
+                THE_grid[k][i] = thetaEK(tk, rh, pHpa);
+                SPD_grid[k][i] = Math.hypot(u, v) * 1.94384;
+
+                const azRad = toRad(azimuth);
+                const sx = Math.sin(azRad), sy = Math.cos(azRad);
+                const nx = sy, ny = -sx;
+                ALONG_grid[k][i] = (u * sx + v * sy) * 1.94384;
+                NORM_grid[k][i] = (u * nx + v * ny) * 1.94384;
+
+                const cosLat = Math.max(0.15, Math.cos(toRad(lat)));
+                const dxM = 2 * deltaDeg * 111320 * cosLat;
+                const dyM = 2 * deltaDeg * 111320;
+
+                const gE = latLonToGrid(lat, lng + deltaDeg, manifest);
+                const gW = latLonToGrid(lat, lng - deltaDeg, manifest);
+                const gN = latLonToGrid(Math.min(89.5, lat + deltaDeg), lng, manifest);
+                const gS = latLonToGrid(Math.max(-89.5, lat - deltaDeg), lng, manifest);
+
+                const uN = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gN.gy, gN.gx) : u;
+                const uS = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gS.gy, gS.gx) : u;
+                const vE = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gE.gy, gE.gx) : v;
+                const vW = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gW.gy, gW.gx) : v;
+                const uE = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gE.gy, gE.gx) : u;
+                const uW = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gW.gy, gW.gx) : u;
+                const vN = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gN.gy, gN.gx) : v;
+                const vS = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gS.gy, gS.gx) : v;
+
+                const tE = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gE.gy, gE.gx) : tk;
+                const tW = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gW.gy, gW.gx) : tk;
+                const tN = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gN.gy, gN.gx) : tk;
+                const tS = tCh ? sampleTileGrid(tilesMap, manifest, frameIdx, tCh.idx, tCh.scale, gS.gy, gS.gx) : tk;
+
+                const thE = thetaK(tE, pHpa), thW = thetaK(tW, pHpa);
+                const thN = thetaK(tN, pHpa), thS = thetaK(tS, pHpa);
+
+                const dthdx = (thE - thW) / dxM;
+                const dthdy = (thN - thS) / dyM;
+                const dudx = (uE - uW) / dxM;
+                const dudy = (uN - uS) / dyM;
+                const dvdx = (vE - vW) / dxM;
+                const dvdy = (vN - vS) / dyM;
+
+                const fCor = 2 * 7.2921e-5 * Math.sin(toRad(lat));
+                PV_grid[k][i] = (fCor + (dvdx - dudy)) * (lat >= 0 ? 1 : -1);
+
+                const gradTh = Math.hypot(dthdx, dthdy);
+                if (gradTh > 1e-9) {
+                    const fronto = -(1 / gradTh) * (
+                        dthdx * (dudx * dthdx + dvdx * dthdy) +
+                        dthdy * (dudy * dthdx + dvdy * dthdy)
+                    );
+                    FRONTO_grid[k][i] = fronto * 1e5 * 10800;
+                }
+            }
+        }
+
+        for (let k = 0; k < L; k++) {
+            const k0 = Math.max(0, k - 1);
+            const k1 = Math.min(L - 1, k + 1);
+            const dpPa = (levels[k1] - levels[k0]) * 100.0;
+            for (let i = 0; i < N; i++) {
+                const dthdp = (TH_grid[k1][i] - TH_grid[k0][i]) / dpPa;
+                PV_grid[k][i] = -9.80665 * PV_grid[k][i] * dthdp * 1e6;
+            }
+        }
+
+        self.postMessage({
+            reqId,
+            ok: true,
+            payload: {
+                model,
+                initTime: manifest.init_time,
+                step: Number(step),
+                mode,
+                pts,
+                totalKm,
+                levels,
+                sfcP,
+                fields: {
+                    T: T_grid, RH: RH_grid, U: U_grid, V: V_grid, W: W_grid,
+                    TH: TH_grid, THE: THE_grid, SPD: SPD_grid, NORM: NORM_grid,
+                    ALONG: ALONG_grid, PV: PV_grid, FRONTO: FRONTO_grid
+                }
+            }
+        });
+    } catch (err) {
+        self.postMessage({ reqId, ok: false, error: err?.message || String(err) });
+    }
+};
