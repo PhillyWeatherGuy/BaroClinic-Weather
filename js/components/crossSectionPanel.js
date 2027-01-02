@@ -245,7 +245,7 @@ function renderHeaderInsetMap() {
     captureMapSnapshot(lastMapRef);
     const pts = lastPayload.pts;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = 210, h = 104;
+    const w = 114, h = 114;
     if (insetCanvasEl.width !== w * dpr || insetCanvasEl.height !== h * dpr) {
         insetCanvasEl.width = w * dpr;
         insetCanvasEl.height = h * dpr;
@@ -318,11 +318,11 @@ function renderHeaderInsetMap() {
             if (i === 0) ctx.moveTo(xy[0], xy[1]);
             else ctx.lineTo(xy[0], xy[1]);
         }
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.lineWidth = 4.0;
         ctx.stroke();
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
 
         // Draw A and B endpoint pins
