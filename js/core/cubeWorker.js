@@ -373,14 +373,21 @@ self.onmessage = async (ev) => {
 
         const derivCache = new Map();
 
-        // 3-point binomial filter [1, 2, 1]/4 suppresses 2-grid-length noise for clean synoptic Frontogenesis
+        // 3-point binomial filter [1, 2, 1]/4 (NaN-safe at tile/domain boundaries)
         const sampleSmooth = (chObj, yy, xx) => {
             const c = sampleNode(chObj, yy, xx);
+            if (!Number.isFinite(c)) return NaN;
+            let sum = 4.0 * c;
+            let wt = 4.0;
             const n = sampleNode(chObj, yy - 1, xx);
+            if (Number.isFinite(n)) { sum += n; wt += 1.0; }
             const s = sampleNode(chObj, yy + 1, xx);
+            if (Number.isFinite(s)) { sum += s; wt += 1.0; }
             const e = sampleNode(chObj, yy, xx + 1);
+            if (Number.isFinite(e)) { sum += e; wt += 1.0; }
             const w = sampleNode(chObj, yy, xx - 1);
-            return (4.0 * c + n + s + e + w) * 0.125;
+            if (Number.isFinite(w)) { sum += w; wt += 1.0; }
+            return sum / wt;
         };
 
         const nodeDerivs = (kIdx, yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {

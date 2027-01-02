@@ -1214,7 +1214,7 @@ function describeChartLegend(modeId) {
         pv: 'Shaded: Potential Vorticity (PVU) · Red line: 2 PVU Dynamic Tropopause · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         epv: 'Shaded: Equivalent Potential Vorticity (PVU; <0 = CSI slantwise instability) · Bold line: 0 PVU · Thin lines: θ (K) · Wind barbs (kt)',
         sepv: 'Shaded: Saturated EPV (PVU; <0 = potential CSI) · Bold line: 0 PVU · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
-        fronto: 'Shaded: 2D Petterssen Frontogenesis (K/100km/3h) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        fronto: 'Shaded: 2D Petterssen Frontogenesis (K/100km/3h) · Pink lines: Equiv. Potential Temp θe (K) · Thin lines: θ (K) · Wind barbs (kt)',
         omega: 'Shaded: Vertical Velocity ω (μb/s; − = ascent) · Bold line: 0 μb/s · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         vort: 'Shaded: Relative Vorticity (10⁻⁵ s⁻¹) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         div: 'Shaded: Horizontal Divergence (10⁻⁵ s⁻¹; + = divergence, − = convergence) · Bold line: 0 · Thin lines: θ (K) · Wind barbs (kt)',
