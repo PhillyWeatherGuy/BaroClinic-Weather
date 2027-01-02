@@ -289,8 +289,8 @@ function drawCanvas() {
     const plotH = h - padT - padB;
     const pBot = 1000, pTop = 200;
     const lnBot = Math.log(pBot), lnTop = Math.log(pTop);
-    const pToY = (p) => padT + ((lnBot - Math.log(Math.max(pTop, Math.min(pBot, p)))) / (lnBot - lnTop)) * plotH;
-    const yToP = (y) => Math.exp(lnBot - ((y - padT) / plotH) * (lnBot - lnTop));
+    const pToY = (p) => padT + ((Math.log(Math.max(pTop, Math.min(pBot, p))) - lnTop) / (lnBot - lnTop)) * plotH;
+    const yToP = (y) => Math.exp(lnTop + ((y - padT) / plotH) * (lnBot - lnTop));
 
     const { pts, totalKm, levels, sfcP, fields, mode } = lastPayload;
     const cols = pts.length;
