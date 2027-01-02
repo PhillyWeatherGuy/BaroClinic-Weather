@@ -140,7 +140,7 @@ function latLonToGrid(lat, lon, manifest) {
 function sampleTileGrid(tilesMap, manifest, frameIdx, chIdx, chScale, gy, gx) {
     const H = manifest.grid_shape[0];
     const W = manifest.grid_shape[1];
-    const tShape = manifest.tile_shape ||;
+    const tShape = manifest.tile_shape || new Array(16, 16);
     const tileH = tShape[0], tileW = tShape[1];
 
     const y0 = Math.max(0, Math.min(H - 1, Math.floor(gy)));
@@ -211,7 +211,7 @@ self.onmessage = async (ev) => {
 
         const H = manifest.grid_shape[0];
         const W = manifest.grid_shape[1];
-        const tShape = manifest.tile_shape ||;
+        const tShape = manifest.tile_shape || new Array(16, 16);
         const tileH = tShape[0], tileW = tShape[1];
         const neededTiles = new Set();
 
@@ -251,7 +251,7 @@ self.onmessage = async (ev) => {
             tilesMap.set(key, tObj);
         }));
 
-        const levels = manifest.levels ||;
+        const levels = manifest.levels || new Array(1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100);
         const L = levels.length;
 
         const T_grid = Array.from({ length: L }, () => new Float32Array(N));
