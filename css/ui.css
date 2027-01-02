@@ -8765,12 +8765,12 @@ body.light-mode .xsect-top-strip {
 
 .xsect-inset-card {
     flex-shrink: 0;
-    width: 114px;
-    height: 114px;
-    border-radius: 50%;
+    width: 210px;
+    height: 104px;
+    border-radius: 8px;
     overflow: hidden;
-    border: 2.5px solid #3b82f6;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18), 0 6px 16px rgba(0, 0, 0, 0.45);
+    border: 1px solid #334155;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 body.light-mode .xsect-inset-card {
