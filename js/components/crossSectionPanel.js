@@ -1,0 +1,569 @@
+// js/components/crossSectionPanel.js (PART 1 OF 3)
+import { stateManager } from '../core/stateManager.js';
+
+const MODES = [
+    { id: 'pv', label: 'Potential Vorticity', unit: 'PVU', min: -1, max: 6, step: 0.5 },
+    { id: 'temp', label: 'Temperature', unit: '°C', min: -55, max: 35, step: 5 },
+    { id: 'wind', label: 'Wind', unit: 'kt', min: 0, max: 140, step: 10 },
+    { id: 'fronto', label: 'Frontogenesis', unit: 'K/100km/3h', min: -4, max: 12, step: 1 },
+    { id: 'rh', label: 'Relative Humidity', unit: '%', min: 0, max: 100, step: 10 }
+];
+
+let panelEl = null;
+let canvasEl = null;
+let statusEl = null;
+let titleEl = null;
+let subTitleEl = null;
+let onModeChangeCb = null;
+let onCloseCb = null;
+let lastPayload = null;
+let lastMapRef = null;
+let hoverState = null;
+
+function lerpColor(stops, t) {
+    const clamped = Math.max(0, Math.min(1, t));
+    for (let i = 0; i < stops.length - 1; i++) {
+        const [p0, c0] = stops[i];
+        const [p1, c1] = stops[i + 1];
+        if (clamped >= p0 && clamped <= p1) {
+            const f = (clamped - p0) / Math.max(1e-6, p1 - p0);
+            return [
+                Math.round(c0[0] + (c1[0] - c0[0]) * f),
+                Math.round(c0[1] + (c1[1] - c0[1]) * f),
+                Math.round(c0[2] + (c1[2] - c0[2]) * f)
+            ];
+        }
+    }
+    return stops[stops.length - 1][1];
+}
+
+function getModeColor(modeId, val) {
+    if (modeId === 'pv') {
+        const t = (val + 1) / 7;
+        return lerpColor([
+            [0.0, [59, 130, 246]],
+            [0.2, [226, 232, 240]],
+            [0.42, [253, 224, 71]],
+            [0.65, [249, 115, 22]],
+            [0.85, [220, 38, 38]],
+            [1.0, [147, 51, 234]]
+        ], t);
+    }
+    if (modeId === 'temp') {
+        const t = (val + 55) / 90;
+        return lerpColor([
+            [0.0, [88, 28, 135]],
+            [0.25, [37, 99, 235]],
+            [0.5, [56, 189, 248]],
+            [0.61, [248, 250, 252]],
+            [0.75, [250, 204, 21]],
+            [0.9, [239, 68, 68]],
+            [1.0, [127, 29, 29]]
+        ], t);
+    }
+    if (modeId === 'wind') {
+        const t = val / 140;
+        return lerpColor([
+            [0.0, [241, 245, 249]],
+            [0.2, [125, 211, 252]],
+            [0.45, [59, 130, 246]],
+            [0.7, [168, 85, 247]],
+            [0.9, [236, 72, 153]],
+            [1.0, [253, 224, 71]]
+        ], t);
+    }
+    if (modeId === 'fronto') {
+        const t = (val + 4) / 16;
+        return lerpColor([
+            [0.0, [59, 130, 246]],
+            [0.25, [241, 245, 249]],
+            [0.45, [254, 240, 138]],
+            [0.7, [249, 115, 22]],
+            [1.0, [185, 28, 28]]
+        ], t);
+    }
+    const t = val / 100;
+    return lerpColor([
+        [0.0, [146, 64, 14]],
+        [0.35, [253, 230, 138]],
+        [0.6, [226, 232, 240]],
+        [0.8, [52, 211, 153]],
+        [1.0, [4, 120, 87]]
+    ], t);
+}
+
+function drawWindBarb(ctx, x, y, uKt, vKt, color) {
+    const spd = Math.hypot(uKt, vKt);
+    if (spd < 2.5) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.stroke();
+        return;
+    }
+    const len = 20;
+    const ang = Math.atan2(-vKt, -uKt);
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    const perpX = -sin, perpY = cos;
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + cos * len, y + sin * len);
+    ctx.stroke();
+
+    let rem = Math.round(spd / 5) * 5;
+    let pos = len;
+    while (rem >= 50) {
+        ctx.beginPath();
+        ctx.moveTo(x + cos * pos, y + sin * pos);
+        ctx.lineTo(x + cos * (pos - 2.5) + perpX * 8, y + sin * (pos - 2.5) + perpY * 8);
+        ctx.lineTo(x + cos * (pos - 5), y + sin * (pos - 5));
+        ctx.closePath();
+        ctx.fill();
+        rem -= 50;
+        pos -= 6.5;
+    }
+    while (rem >= 10) {
+        ctx.beginPath();
+        ctx.moveTo(x + cos * pos, y + sin * pos);
+        ctx.lineTo(x + cos * (pos + 1.5) + perpX * 8, y + sin * (pos + 1.5) + perpY * 8);
+        ctx.stroke();
+        rem -= 10;
+        pos -= 3.5;
+    }
+    if (rem >= 5) {
+        ctx.beginPath();
+        ctx.moveTo(x + cos * pos, y + sin * pos);
+        ctx.lineTo(x + cos * (pos + 0.8) + perpX * 4.5, y + sin * (pos + 0.8) + perpY * 4.5);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+// js/components/crossSectionPanel.js (PART 2 OF 3)
+function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH, levels, strokeStyle, lineWidth = 1.1, labelStep = 2) {
+    ctx.save();
+    ctx.strokeStyle = strokeStyle;
+    ctx.fillStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.font = 'bold 10px Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const dx = plotW / (cols - 1);
+    const dy = plotH / (rows - 1);
+
+    levels.forEach((iso, isoIdx) => {
+        const segs = [];
+        for (let r = 0; r < rows - 1; r++) {
+            for (let c = 0; c < cols - 1; c++) {
+                const v00 = grid[r][c];
+                const v10 = grid[r][c + 1];
+                const v11 = grid[r + 1][c + 1];
+                const v01 = grid[r + 1][c];
+                if (isNaN(v00) || isNaN(v10) || isNaN(v11) || isNaN(v01)) continue;
+
+                const mask = (v00 >= iso ? 1 : 0) | (v10 >= iso ? 2 : 0) | (v11 >= iso ? 4 : 0) | (v01 >= iso ? 8 : 0);
+                if (mask === 0 || mask === 15) continue;
+
+                const interp = (a, b) => (Math.abs(b - a) < 1e-6 ? 0.5 : (iso - a) / (b - a));
+                const top = [plotX + (c + interp(v00, v10)) * dx, plotY + r * dy];
+                const right = [plotX + (c + 1) * dx, plotY + (r + interp(v10, v11)) * dy];
+                const bot = [plotX + (c + interp(v01, v11)) * dx, plotY + (r + 1) * dy];
+                const left = [plotX + c * dx, plotY + (r + interp(v00, v01)) * dy];
+
+                if (mask === 1 || mask === 14) segs.push([left, top]);
+                else if (mask === 2 || mask === 13) segs.push([top, right]);
+                else if (mask === 3 || mask === 12) segs.push([left, right]);
+                else if (mask === 4 || mask === 11) segs.push([right, bot]);
+                else if (mask === 6 || mask === 9) segs.push([top, bot]);
+                else if (mask === 7 || mask === 8) segs.push([left, bot]);
+                else if (mask === 5) { segs.push([left, top]); segs.push([right, bot]); }
+                else if (mask === 10) { segs.push([top, right]); segs.push([left, bot]); }
+            }
+        }
+
+        ctx.beginPath();
+        for (const s of segs) {
+            ctx.moveTo(s[0][0], s[0][1]);
+            ctx.lineTo(s[1][0], s[1][1]);
+        }
+        ctx.stroke();
+
+        if (segs.length > 18 && isoIdx % labelStep === 0) {
+            const mid = segs[Math.floor(segs.length * 0.45)];
+            const lx = (mid[0][0] + mid[1][0]) * 0.5;
+            const ly = (mid[0][1] + mid[1][1]) * 0.5;
+            const txt = String(Math.round(iso * 10) / 10);
+            const w = ctx.measureText(txt).width + 6;
+            ctx.fillStyle = document.body.classList.contains('light-mode') ? 'rgba(255,255,255,0.82)' : 'rgba(15,23,42,0.82)';
+            ctx.fillRect(lx - w / 2, ly - 7, w, 14);
+            ctx.fillStyle = strokeStyle;
+            ctx.fillText(txt, lx, ly);
+        }
+    });
+    ctx.restore();
+}
+
+function drawInsetMap(ctx, mapRef, pts, boxX, boxY, boxW, boxH) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    if (mapRef && pts && pts.length >= 2) {
+        try {
+            const pA = mapRef.project([pts[0].lng, pts[0].lat]);
+            const pB = mapRef.project([pts[pts.length - 1].lng, pts[pts.length - 1].lat]);
+            const mc = mapRef.getCanvas();
+            const dpr = mc.width / Math.max(1, mc.clientWidth);
+            const minX = Math.min(pA.x, pB.x) * dpr;
+            const maxX = Math.max(pA.x, pB.x) * dpr;
+            const minY = Math.min(pA.y, pB.y) * dpr;
+            const maxY = Math.max(pA.y, pB.y) * dpr;
+            const cx = (minX + maxX) * 0.5;
+            const cy = (minY + maxY) * 0.5;
+            const span = Math.max(maxX - minX, maxY - minY, 80 * dpr) * 1.45;
+            const sx = Math.max(0, Math.min(mc.width - span, cx - span * 0.5));
+            const sy = Math.max(0, Math.min(mc.height - span, cy - span * 0.5));
+            ctx.drawImage(mc, sx, sy, span, span, boxX + 2, boxY + 2, boxW - 4, boxH - 4);
+
+            const toBox = (pt) => {
+                const pr = mapRef.project([pt.lng, pt.lat]);
+                return [
+                    boxX + 2 + ((pr.x * dpr - sx) / span) * (boxW - 4),
+                    boxY + 2 + ((pr.y * dpr - sy) / span) * (boxH - 4)
+                ];
+            };
+            ctx.beginPath();
+            pts.forEach((pt, idx) => {
+                const xy = toBox(pt);
+                if (idx === 0) ctx.moveTo(xy[0], xy[1]);
+                else ctx.lineTo(xy[0], xy[1]);
+            });
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            if (hoverState && hoverState.colIdx >= 0 && hoverState.colIdx < pts.length) {
+                const hxy = toBox(pts[hoverState.colIdx]);
+                ctx.fillStyle = '#facc15';
+                ctx.beginPath();
+                ctx.arc(hxy[0], hxy[1], 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } catch (e) {}
+    }
+    ctx.restore();
+}
+
+// js/components/crossSectionPanel.js (PART 3 OF 3)
+function drawCanvas() {
+    if (!canvasEl || !lastPayload) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvasEl.getBoundingClientRect();
+    const w = Math.max(320, Math.round(rect.width || 780));
+    const h = Math.max(240, Math.round(rect.height || 360));
+    if (canvasEl.width !== w * dpr || canvasEl.height !== h * dpr) {
+        canvasEl.width = w * dpr;
+        canvasEl.height = h * dpr;
+    }
+
+    const ctx = canvasEl.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const isLight = document.body.classList.contains('light-mode');
+    ctx.fillStyle = isLight ? '#ffffff' : '#0f131a';
+    ctx.fillRect(0, 0, w, h);
+
+    const padL = 54, padR = 54, padT = 18, padB = 34;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const pBot = 1000, pTop = 200;
+    const lnBot = Math.log(pBot), lnTop = Math.log(pTop);
+    const pToY = (p) => padT + ((lnBot - Math.log(Math.max(pTop, Math.min(pBot, p)))) / (lnBot - lnTop)) * plotH;
+    const yToP = (y) => Math.exp(lnBot - ((y - padT) / plotH) * (lnBot - lnTop));
+
+    const { pts, totalKm, levels, sfcP, fields, mode } = lastPayload;
+    const cols = pts.length;
+    const modeCfg = MODES.find((m) => m.id === mode) || MODES[0];
+    const fieldKey = mode === 'pv' ? 'PV' : mode === 'temp' ? 'T' : mode === 'wind' ? 'SPD' : mode === 'fronto' ? 'FRONTO' : 'RH';
+    const scalarGrid = fields[fieldKey];
+
+    // Resample to 96 log-pressure rows for smooth color fill & contours
+    const R = 96;
+    const regGrid = Array.from({ length: R }, () => new Float32Array(cols));
+    const thReg = Array.from({ length: R }, () => new Float32Array(cols));
+    const imgData = ctx.createImageData(cols, R);
+
+    for (let r = 0; r < R; r++) {
+        const p = yToP(padT + (r / (R - 1)) * plotH);
+        let k1 = 1;
+        while (k1 < levels.length - 1 && levels[k1] > p) k1++;
+        const k0 = Math.max(0, k1 - 1);
+        const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - p) / (levels[k0] - levels[k1]);
+
+        for (let c = 0; c < cols; c++) {
+            const val = scalarGrid[k0][c] * (1 - f) + scalarGrid[k1][c] * f;
+            regGrid[r][c] = val;
+            thReg[r][c] = fields.TH[k0][c] * (1 - f) + fields.TH[k1][c] * f;
+
+            const rgb = getModeColor(mode, val);
+            const idx = (r * cols + c) * 4;
+            imgData.data[idx] = rgb[0];
+            imgData.data[idx + 1] = rgb[1];
+            imgData.data[idx + 2] = rgb[2];
+            imgData.data[idx + 3] = 255;
+        }
+    }
+
+    const off = document.createElement('canvas');
+    off.width = cols;
+    off.height = R;
+    off.getContext('2d').putImageData(imgData, 0, 0);
+    ctx.drawImage(off, padL, padT, plotW, plotH);
+
+    // Overlay Isentropes (theta) + Primary Contours
+    drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, [270, 280, 290, 300, 310, 320, 330, 340, 350, 360], isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2);
+    if (mode === 'pv') {
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, [2.0], '#dc2626', 2.2, 1);
+    } else if (mode === 'temp') {
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, [0, -12, -18], '#0284c7', 1.8, 1);
+    }
+
+    // Wind barbs along section
+    const barbColor = isLight ? '#0f172a' : '#f8fafc';
+    for (let k = 0; k < levels.length; k += 2) {
+        if (levels[k] < pTop || levels[k] > pBot) continue;
+        const y = pToY(levels[k]);
+        for (let c = 8; c < cols - 8; c += 16) {
+            if (levels[k] > sfcP[c]) continue;
+            const x = padL + (c / (cols - 1)) * plotW;
+            drawWindBarb(ctx, x, y, fields.U[k][c] * 1.94384, fields.V[k][c] * 1.94384, barbColor);
+        }
+    }
+
+    // Terrain mask from surface pressure (sp)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + plotH);
+    for (let c = 0; c < cols; c++) {
+        const x = padL + (c / (cols - 1)) * plotW;
+        const y = Math.min(padT + plotH, pToY(sfcP[c]));
+        ctx.lineTo(x, y);
+    }
+    ctx.lineTo(padL + plotW, padT + plotH);
+    ctx.closePath();
+    ctx.fillStyle = isLight ? '#64748b' : '#334155';
+    ctx.fill();
+    ctx.strokeStyle = isLight ? '#1e293b' : '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Axes & Pressure Ticks
+    ctx.strokeStyle = isLight ? '#94a3b8' : '#475569';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, plotW, plotH);
+    ctx.fillStyle = isLight ? '#1e293b' : '#cbd5e1';
+    ctx.font = '600 11px Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200].forEach((p) => {
+        const y = pToY(p);
+        ctx.fillText(`${p}`, padL - 6, y);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + 4, y);
+        ctx.stroke();
+    });
+
+    // Bottom Distance Axis (A -> km -> B)
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('A', padL, padT + plotH + 8);
+    ctx.fillText('B', padL + plotW, padT + plotH + 8);
+    const stepKm = totalKm > 1200 ? 400 : totalKm > 500 ? 200 : 100;
+    for (let d = stepKm; d < totalKm - stepKm * 0.4; d += stepKm) {
+        const x = padL + (d / totalKm) * plotW;
+        ctx.fillText(`${Math.round(d)} km`, x, padT + plotH + 8);
+    }
+
+    // Right Vertical Colorbar
+    const cbX = padL + plotW + 10, cbW = 12;
+    for (let py = 0; py < plotH; py++) {
+        const val = modeCfg.max - (py / plotH) * (modeCfg.max - modeCfg.min);
+        const rgb = getModeColor(mode, val);
+        ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        ctx.fillRect(cbX, padT + py, cbW, 1.5);
+    }
+    ctx.strokeRect(cbX, padT, cbW, plotH);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 10px monospace';
+    for (let i = 0; i <= 4; i++) {
+        const f = i / 4;
+        const val = modeCfg.max - f * (modeCfg.max - modeCfg.min);
+        ctx.fillText(String(Math.round(val * 10) / 10), cbX + cbW + 4, padT + f * plotH);
+    }
+
+    // Mini Inset Map (top-right corner of plot)
+    const insetSize = 96;
+    drawInsetMap(ctx, lastMapRef, pts, padL + plotW - insetSize - 8, padT + 8, insetSize, insetSize);
+
+    // Interactive Hover Readout
+    if (hoverState && hoverState.x >= padL && hoverState.x <= padL + plotW && hoverState.y >= padT && hoverState.y <= padT + plotH) {
+        const colIdx = Math.max(0, Math.min(cols - 1, Math.round(((hoverState.x - padL) / plotW) * (cols - 1))));
+        const rowIdx = Math.max(0, Math.min(R - 1, Math.round(((hoverState.y - padT) / plotH) * (R - 1))));
+        hoverState.colIdx = colIdx;
+        const hP = Math.round(yToP(hoverState.y));
+        const hVal = regGrid[rowIdx][colIdx];
+
+        ctx.save();
+        ctx.strokeStyle = '#facc15';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hoverState.x, padT);
+        ctx.lineTo(hoverState.x, padT + plotH);
+        ctx.moveTo(padL, hoverState.y);
+        ctx.lineTo(padL + plotW, hoverState.y);
+        ctx.stroke();
+
+        const tip = `${hP} hPa · ${hVal.toFixed(1)} ${modeCfg.unit}`;
+        ctx.font = 'bold 11px Roboto, sans-serif';
+        const tw = ctx.measureText(tip).width + 12;
+        const tx = Math.min(padL + plotW - tw - 4, hoverState.x + 8);
+        const ty = Math.max(padT + 4, hoverState.y - 24);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(tx, ty, tw, 20);
+        ctx.fillStyle = '#facc15';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tip, tx + 6, ty + 10);
+        ctx.restore();
+    }
+}
+
+function ensurePanel() {
+    if (panelEl) return;
+    panelEl = document.createElement('aside');
+    panelEl.className = 'xsect-panel';
+    panelEl.style.display = 'none';
+    panelEl.innerHTML = `
+        <div class="xsect-panel-header">
+            <div class="xsect-panel-title-wrap">
+                <span id="xsect-title" class="xsect-panel-title">Cross Section</span>
+                <span id="xsect-subtitle" class="xsect-panel-subtitle"></span>
+            </div>
+            <div class="xsect-panel-actions">
+                <button type="button" id="btn-xsect-save" class="xsect-save-btn">Save image</button>
+                <button type="button" id="btn-xsect-close" class="ctrl-btn close-btn" title="Close Cross Section">✕</button>
+            </div>
+        </div>
+        <div id="xsect-mode-bar" class="xsect-mode-bar">
+            ${MODES.map((m) => `<button type="button" class="xsect-mode-pill" data-xmode="${m.id}">${m.label}</button>`).join('')}
+        </div>
+        <div class="xsect-canvas-wrap">
+            <canvas id="xsect-canvas"></canvas>
+            <div id="xsect-status" class="xsect-status-overlay" style="display: none;"></div>
+        </div>
+    `;
+    document.body.appendChild(panelEl);
+
+    titleEl = panelEl.querySelector('#xsect-title');
+    subTitleEl = panelEl.querySelector('#xsect-subtitle');
+    canvasEl = panelEl.querySelector('#xsect-canvas');
+    statusEl = panelEl.querySelector('#xsect-status');
+
+    panelEl.querySelector('#btn-xsect-close').addEventListener('click', () => onCloseCb?.());
+    panelEl.querySelector('#btn-xsect-save').addEventListener('click', () => {
+        if (!canvasEl) return;
+        const a = document.createElement('a');
+        a.download = `baroclinic_xsect_${(stateManager.activeModel || 'gfs')}_f${String(lastPayload?.step || 0).padStart(3, '0')}.png`;
+        a.href = canvasEl.toDataURL('image/png');
+        a.click();
+    });
+
+    panelEl.querySelectorAll('[data-xmode]').forEach((btn) => {
+        btn.addEventListener('click', () => onModeChangeCb?.(btn.dataset.xmode));
+    });
+
+    canvasEl.addEventListener('mousemove', (e) => {
+        const r = canvasEl.getBoundingClientRect();
+        hoverState = { x: e.clientX - r.left, y: e.clientY - r.top, colIdx: -1 };
+        drawCanvas();
+    });
+    canvasEl.addEventListener('mouseleave', () => {
+        hoverState = null;
+        drawCanvas();
+    });
+
+    const hdr = panelEl.querySelector('.xsect-panel-header');
+    hdr.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        const rect = panelEl.getBoundingClientRect();
+        panelEl.style.transform = 'none';
+        panelEl.style.left = `${rect.left}px`;
+        panelEl.style.top = `${rect.top}px`;
+        const ox = e.clientX - rect.left, oy = e.clientY - rect.top;
+        const onMove = (me) => {
+            panelEl.style.left = `${Math.max(8, Math.min(window.innerWidth - rect.width - 8, me.clientX - ox))}px`;
+            panelEl.style.top = `${Math.max(48, Math.min(window.innerHeight - 120, me.clientY - oy))}px`;
+        };
+        const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+    });
+}
+
+export function openCrossSectionPanel(activeMode) {
+    ensurePanel();
+    panelEl.style.display = 'flex';
+    panelEl.querySelectorAll('[data-xmode]').forEach((b) => b.classList.toggle('active', b.dataset.xmode === activeMode));
+}
+
+export function closeCrossSectionPanel() {
+    if (panelEl) panelEl.style.display = 'none';
+    lastPayload = null;
+}
+
+export function setCrossSectionLoading() {
+    ensurePanel();
+    if (statusEl) {
+        statusEl.textContent = 'Loading vertical atmosphere cube...';
+        statusEl.style.display = 'flex';
+    }
+}
+
+export function setCrossSectionError(msg) {
+    ensurePanel();
+    if (statusEl) {
+        statusEl.textContent = `⚠️ ${msg}`;
+        statusEl.style.display = 'flex';
+    }
+}
+
+export function renderCrossSectionData(payload, mapRef) {
+    ensurePanel();
+    lastPayload = payload;
+    lastMapRef = mapRef;
+    if (statusEl) statusEl.style.display = 'none';
+    const mCfg = MODES.find((m) => m.id === payload.mode) || MODES[0];
+    if (titleEl) titleEl.textContent = `${(payload.model || 'GFS').toUpperCase()} Cross Section · ${mCfg.label} (${mCfg.unit})`;
+    if (subTitleEl) subTitleEl.textContent = `F${String(payload.step).padStart(3, '0')} · ${Math.round(payload.totalKm)} km transect`;
+    drawCanvas();
+}
+
+export function setCrossSectionModeChangeCallback(cb) { onModeChangeCb = cb; }
+export function setCrossSectionCloseCallback(cb) { onCloseCb = cb; }
