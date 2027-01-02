@@ -188,6 +188,27 @@ function thetaEK(tempK, rhPct, pHpa) {
     return thDL * Math.exp((3036 / tl - 1.78) * r * (1 + 0.448 * r));
 }
 
+function mixingRatioGKg(tempK, rhPct, pHpa) {
+    const tc = tempK - 273.15;
+    const rh = Math.max(0.5, Math.min(100, rhPct));
+    const es = 6.112 * Math.exp((17.67 * tc) / (tc + 243.5));
+    const e = (rh / 100) * es;
+    return ((0.622 * e) / Math.max(10, pHpa - e)) * 1000.0;
+}
+
+function wetBulbC(tempK, rhPct) {
+    // Stull (2011) accurate wet-bulb approximation (°C)
+    const tc = tempK - 273.15;
+    const rh = Math.max(1, Math.min(100, rhPct));
+    return (
+        tc * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) +
+        Math.atan(tc + rh) -
+        Math.atan(rh - 1.676331) +
+        0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) -
+        4.686035
+    );
+}
+
 self.onmessage = async (ev) => {
     const { reqId, baseUrl, model, date, cycle, step, pointA, pointB, mode } = ev.data;
     try {
@@ -264,8 +285,16 @@ self.onmessage = async (ev) => {
         const SPD_grid = Array.from({ length: L }, () => new Float32Array(N));
         const NORM_grid = Array.from({ length: L }, () => new Float32Array(N));
         const ALONG_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const Z_grid = Array.from({ length: L }, () => new Float32Array(N));
         const PV_grid = Array.from({ length: L }, () => new Float32Array(N));
         const FRONTO_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const TADV_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const VORT_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const TW_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const Q_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const MFLUX_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const LAPSE_grid = Array.from({ length: L }, () => new Float32Array(N));
+        const SHEAR_grid = Array.from({ length: L }, () => new Float32Array(N));
         const sfcP = new Float32Array(N);
 
         const spInfo = chMap.get('sp');
@@ -282,6 +311,7 @@ self.onmessage = async (ev) => {
             const rhCh = chMap.get(`rh_${pHpa}`);
             const uCh = chMap.get(`u_${pHpa}`);
             const vCh = chMap.get(`v_${pHpa}`);
+            const zCh = chMap.get(`z_${pHpa}`);
             const wCh = chMap.get(`w_${pHpa}`);
 
             for (let i = 0; i < N; i++) {
@@ -292,16 +322,24 @@ self.onmessage = async (ev) => {
                 const rh = rhCh ? sampleTileGrid(tilesMap, manifest, frameIdx, rhCh.idx, rhCh.scale, gy, gx) : 50;
                 const u = uCh ? sampleTileGrid(tilesMap, manifest, frameIdx, uCh.idx, uCh.scale, gy, gx) : 0;
                 const v = vCh ? sampleTileGrid(tilesMap, manifest, frameIdx, vCh.idx, vCh.scale, gy, gx) : 0;
+                const z = zCh ? sampleTileGrid(tilesMap, manifest, frameIdx, zCh.idx, zCh.scale, gy, gx) : 0;
                 const w = wCh ? sampleTileGrid(tilesMap, manifest, frameIdx, wCh.idx, wCh.scale, gy, gx) : 0;
+
+                const spdMs = Math.hypot(u, v);
+                const qVal = mixingRatioGKg(tk, rh, pHpa);
 
                 T_grid[k][i] = tk - 273.15;
                 RH_grid[k][i] = Math.max(0, Math.min(100, rh));
                 U_grid[k][i] = u;
                 V_grid[k][i] = v;
-                W_grid[k][i] = w;
+                Z_grid[k][i] = z;
+                W_grid[k][i] = w * 10.0; // Pa/s -> ub/s (microbars/sec)
                 TH_grid[k][i] = thetaK(tk, pHpa);
                 THE_grid[k][i] = thetaEK(tk, rh, pHpa);
-                SPD_grid[k][i] = Math.hypot(u, v) * 1.94384;
+                TW_grid[k][i] = wetBulbC(tk, rh);
+                Q_grid[k][i] = qVal;
+                MFLUX_grid[k][i] = qVal * spdMs;
+                SPD_grid[k][i] = spdMs * 1.94384;
 
                 const azRad = toRad(azimuth);
                 const sx = Math.sin(azRad), sy = Math.cos(azRad);
@@ -343,7 +381,13 @@ self.onmessage = async (ev) => {
                 const dvdy = (vN - vS) / dyM;
 
                 const fCor = 2 * 7.2921e-5 * Math.sin(toRad(lat));
-                PV_grid[k][i] = (fCor + (dvdx - dudy)) * (lat >= 0 ? 1 : -1);
+                const relVort = dvdx - dudy;
+                VORT_grid[k][i] = relVort * 1e5; // 10^-5 s^-1
+                PV_grid[k][i] = (fCor + relVort) * (lat >= 0 ? 1 : -1);
+
+                const dTdx = (tE - tW) / dxM;
+                const dTdy = (tN - tS) / dyM;
+                TADV_grid[k][i] = -(u * dTdx + v * dTdy) * 3600.0; // °C/hr
 
                 const gradTh = Math.hypot(dthdx, dthdy);
                 if (gradTh > 1e-9) {
@@ -363,6 +407,12 @@ self.onmessage = async (ev) => {
             for (let i = 0; i < N; i++) {
                 const dthdp = (TH_grid[k1][i] - TH_grid[k0][i]) / dpPa;
                 PV_grid[k][i] = -9.80665 * PV_grid[k][i] * dthdp * 1e6;
+
+                const dzKm = Math.max(0.2, (Z_grid[k1][i] - Z_grid[k0][i]) / 1000.0);
+                LAPSE_grid[k][i] = -(T_grid[k1][i] - T_grid[k0][i]) / dzKm; // °C/km
+                const du = U_grid[k1][i] - U_grid[k0][i];
+                const dv = V_grid[k1][i] - V_grid[k0][i];
+                SHEAR_grid[k][i] = (Math.hypot(du, dv) * 1.94384) / dzKm; // kt/km
             }
         }
 
@@ -381,7 +431,9 @@ self.onmessage = async (ev) => {
                 fields: {
                     T: T_grid, RH: RH_grid, U: U_grid, V: V_grid, W: W_grid,
                     TH: TH_grid, THE: THE_grid, SPD: SPD_grid, NORM: NORM_grid,
-                    ALONG: ALONG_grid, PV: PV_grid, FRONTO: FRONTO_grid
+                    ALONG: ALONG_grid, PV: PV_grid, FRONTO: FRONTO_grid,
+                    TADV: TADV_grid, VORT: VORT_grid, TW: TW_grid,
+                    Q: Q_grid, MFLUX: MFLUX_grid, LAPSE: LAPSE_grid, SHEAR: SHEAR_grid
                 }
             }
         });

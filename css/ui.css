@@ -8789,3 +8789,61 @@ body.light-mode .radar-top-item.active {
     background: #eff6ff;
     color: #1d4ed8;
 }
+.xsect-selector-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+}
+
+.xsect-cat-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid #232b3c;
+    padding-bottom: 6px;
+}
+
+body.light-mode .xsect-cat-bar {
+    border-bottom-color: #e2e8f0;
+}
+
+.xsect-cat-tab {
+    padding: 4px 10px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+}
+
+body.light-mode .xsect-cat-tab {
+    color: #64748b;
+}
+
+.xsect-cat-tab:hover {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+body.light-mode .xsect-cat-tab:hover {
+    color: #0f172a;
+    background: #f1f5f9;
+}
+
+.xsect-cat-tab.active {
+    color: #60a5fa;
+    background: rgba(59, 130, 246, 0.14);
+    border-color: rgba(59, 130, 246, 0.4);
+}
+
+body.light-mode .xsect-cat-tab.active {
+    color: #1d4ed8;
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}

@@ -11,13 +11,37 @@ import {
     TEMP_ADV_DARK_PALETTE as DARK_TEMP_ADV_PALETTE
 } from '../config/darkPalettes.js';
 
-const MODES = [
-    { id: 'pv', label: 'Potential Vorticity', unit: 'PVU', min: -1, max: 6, step: 0.5 },
-    { id: 'temp', label: 'Temperature', unit: '°C', min: -40, max: 35, step: 5 },
-    { id: 'wind', label: 'Wind', unit: 'kt', min: 0, max: 140, step: 10 },
-    { id: 'fronto', label: 'Frontogenesis', unit: 'K/100km/3h', min: -4, max: 12, step: 1 },
-    { id: 'rh', label: 'Relative Humidity', unit: '%', min: 0, max: 100, step: 10 }
-];
+const CATEGORIES = new Array(
+    { id: 'dynamics', label: 'Dynamics' },
+    { id: 'thermo', label: 'Thermodynamics' },
+    { id: 'moisture', label: 'Moisture & Winter' },
+    { id: 'kinematics', label: 'Kinematics' }
+);
+
+const MODES = new Array(
+    { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 6 },
+    { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -12, max: 12 },
+    { id: 'omega', cat: 'dynamics', field: 'W', label: 'Vertical Velocity (ω)', unit: 'μb/s', min: -25, max: 25 },
+    { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 35 },
+
+    { id: 'temp', cat: 'thermo', field: 'T', label: 'Temperature', unit: '°C', min: -40, max: 35 },
+    { id: 'thetae', cat: 'thermo', field: 'THE', label: 'Equiv. Potential Temp (θe)', unit: 'K', min: 265, max: 360 },
+    { id: 'theta', cat: 'thermo', field: 'TH', label: 'Potential Temp (θ)', unit: 'K', min: 265, max: 365 },
+    { id: 'tadv', cat: 'thermo', field: 'TADV', label: 'Temp. Advection', unit: '°C/hr', min: -6, max: 6 },
+    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 2, max: 10 },
+
+    { id: 'rh', cat: 'moisture', field: 'RH', label: 'Relative Humidity', unit: '%', min: 0, max: 100 },
+    { id: 'wetbulb', cat: 'moisture', field: 'TW', label: 'Wet-Bulb Temp', unit: '°C', min: -30, max: 25 },
+    { id: 'q', cat: 'moisture', field: 'Q', label: 'Specific Humidity', unit: 'g/kg', min: 0, max: 18 },
+    { id: 'mflux', cat: 'moisture', field: 'MFLUX', label: 'Moisture Flux', unit: 'g/kg·m/s', min: 0, max: 300 },
+
+    { id: 'wind', cat: 'kinematics', field: 'SPD', label: 'Total Wind Speed', unit: 'kt', min: 0, max: 150 },
+    { id: 'norm', cat: 'kinematics', field: 'NORM', label: 'Normal Wind (In/Out)', unit: 'kt', min: -100, max: 100 },
+    { id: 'along', cat: 'kinematics', field: 'ALONG', label: 'Along-Section Wind + ω', unit: 'kt', min: -100, max: 100 },
+    { id: 'shear', cat: 'kinematics', field: 'SHEAR', label: 'Vertical Wind Shear', unit: 'kt/km', min: 0, max: 25 }
+);
+
+let activeCategory = 'dynamics';
 
 let panelEl = null;
 let canvasEl = null;
@@ -122,43 +146,45 @@ function sampleWindPaletteIndex(kts) {
     return 255;
 }
 
+function getPaletteSpec(modeId, isLight) {
+    const mCfg = MODES.find((m) => m.id === modeId) || MODES.at(0);
+    if (modeId === 'temp' || modeId === 'wetbulb') {
+        return { kind: 'maue', min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'rh') {
+        return { kind: 'rh', min: 0, max: 100 };
+    }
+    if (modeId === 'pv' || modeId === 'vort') {
+        return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'wind' || modeId === 'q' || modeId === 'mflux' || modeId === 'shear' || modeId === 'lapse') {
+        return { kind: 'pal', pal: isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE, min: mCfg.min, max: mCfg.max };
+    }
+    return { kind: 'pal', pal: isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE, min: mCfg.min, max: mCfg.max };
+}
+
 function getModeColor(modeId, val) {
     const isLight = document.body.classList.contains('light-mode');
+    const spec = getPaletteSpec(modeId, isLight);
 
-    if (modeId === 'pv') {
-        // Maps 0..6 PVU across BaroClinic's Vorticity palette (VO_PALETTE)
-        const clamped = Math.max(0, Math.min(6.0, val));
-        const idx = Math.min(255, Math.floor((clamped / 6.0) * 255));
-        return hexToRgb(VO_PALETTE.at(idx), isLight);
-    }
-
-    if (modeId === 'temp') {
+    if (spec.kind === 'maue') {
         return getMaueTempColor(val);
     }
-
-    if (modeId === 'wind') {
-        const pal = isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE;
-        const idx = sampleWindPaletteIndex(val);
-        return hexToRgb(pal.at(idx), isLight);
-    }
-
-    if (modeId === 'fronto') {
-        const pal = isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE;
-        const clamped = Math.max(-12, Math.min(12, val));
-        const idx = Math.min(255, Math.floor(((clamped + 15) / 30) * 255));
-        return hexToRgb(pal.at(idx), isLight);
-    }
-
-    // Discrete stepped Relative Humidity bins (no blending)
-    let rhHex = RH_BANDS.at(0).at(1);
-    for (let i = 0; i < RH_BANDS.length; i++) {
-        if (val >= RH_BANDS.at(i).at(0)) {
-            rhHex = RH_BANDS.at(i).at(1);
-        } else {
-            break;
+    if (spec.kind === 'rh') {
+        let rhHex = RH_BANDS.at(0).at(1);
+        for (let i = 0; i < RH_BANDS.length; i++) {
+            if (val >= RH_BANDS.at(i).at(0)) rhHex = RH_BANDS.at(i).at(1);
+            else break;
         }
+        return hexToRgb(rhHex, isLight);
     }
-    return hexToRgb(rhHex, isLight);
+    if (modeId === 'wind') {
+        const idx = sampleWindPaletteIndex(val);
+        return hexToRgb(spec.pal.at(idx), isLight);
+    }
+    const norm = Math.max(0, Math.min(1, (val - spec.min) / Math.max(1e-6, spec.max - spec.min)));
+    const idx = Math.min(255, Math.floor(norm * 255));
+    return hexToRgb(spec.pal.at(idx), isLight);
 }
 
 function drawWindBarb(ctx, x, y, uKt, vKt, color) {
@@ -471,9 +497,8 @@ function drawCanvas() {
 
     const { pts, totalKm, levels, sfcP, fields, mode } = lastPayload;
     const cols = pts.length;
-    const modeCfg = MODES.find((m) => m.id === mode) || MODES[0];
-    const fieldKey = mode === 'pv' ? 'PV' : mode === 'temp' ? 'T' : mode === 'wind' ? 'SPD' : mode === 'fronto' ? 'FRONTO' : 'RH';
-    const scalarGrid = fields[fieldKey];
+    const modeCfg = MODES.find((m) => m.id === mode) || MODES.at(0);
+    const scalarGrid = fields[modeCfg.field] || fields.PV;
 
     // 1) Coarse 96-row grid for fast Marching Squares contours
     const R = 96;
@@ -540,9 +565,13 @@ function drawCanvas() {
     } else if (mode === 'temp') {
         const tempIsos = new Array(30, 20, 10, 0, -6, -8, -10, -15, -20, -30);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 2.4, 1);
+    } else if (mode === 'wetbulb') {
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#38bdf8', 2.2, 1);
+    } else if (mode === 'norm' || mode === 'along' || mode === 'tadv' || mode === 'omega') {
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0), isLight ? '#0f172a' : '#ffffff', 2.0, 1);
     }
 
-    // Wind barbs along section
+    // Wind barbs (or Along-Section + Omega circulation vectors when mode === 'along')
     const barbColor = isLight ? '#0f172a' : '#f8fafc';
     for (let k = 0; k < levels.length; k += 2) {
         if (levels[k] < pTop || levels[k] > pBot) continue;
@@ -550,7 +579,20 @@ function drawCanvas() {
         for (let c = 8; c < cols - 8; c += 16) {
             if (levels[k] > sfcP[c]) continue;
             const x = padL + (c / (cols - 1)) * plotW;
-            drawWindBarb(ctx, x, y, fields.U[k][c] * 1.94384, fields.V[k][c] * 1.94384, barbColor);
+            if (mode === 'along') {
+                const vx = fields.ALONG[k][c] * 0.25;
+                const vy = fields.W[k][c] * 1.2; // negative omega = upward arrow
+                ctx.save();
+                ctx.strokeStyle = barbColor;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + vx, y + vy);
+                ctx.stroke();
+                ctx.restore();
+            } else {
+                drawWindBarb(ctx, x, y, fields.U[k][c] * 1.94384, fields.V[k][c] * 1.94384, barbColor);
+            }
         }
     }
 
@@ -605,32 +647,27 @@ function drawCanvas() {
     // Right Vertical Colorbar — every single color in the active palette, spaced evenly
     const cbX = padL + plotW + 10, cbW = 14;
     const buildPaletteEntries = () => {
-        if (mode === 'temp') {
+        const spec = getPaletteSpec(mode, isLight);
+        if (spec.kind === 'maue') {
             const entries = new Array();
-            entries.push(new Array(-41, '#f11ad8'));
             for (let i = 0; i < MAUE_T_VALS.length; i++) {
-                entries.push(new Array(MAUE_T_VALS.at(i), MAUE_T_HEX.at(i)));
+                const v = MAUE_T_VALS.at(i);
+                if (v >= spec.min && v <= spec.max) {
+                    entries.push(new Array(v, MAUE_T_HEX.at(i)));
+                }
             }
             return entries;
         }
-        if (mode === 'rh') {
+        if (spec.kind === 'rh') {
             return RH_BANDS.map((pair) => new Array(pair.at(0), pair.at(1)));
         }
-        let pal = VO_PALETTE;
-        let minV = 0, maxV = 6.0;
-        if (mode === 'wind') {
-            pal = isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE;
-            minV = 0; maxV = 150;
-        } else if (mode === 'fronto') {
-            pal = isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE;
-            minV = -12; maxV = 12;
-        }
+        const pal = spec.pal;
         const entries = new Array();
         let lastHex = null;
         for (let idx = 0; idx < pal.length; idx++) {
             const hex = pal.at(idx);
             if (hex !== lastHex) {
-                const v = minV + (idx / Math.max(1, pal.length - 1)) * (maxV - minV);
+                const v = spec.min + (idx / Math.max(1, pal.length - 1)) * (spec.max - spec.min);
                 entries.push(new Array(v, hex));
                 lastHex = hex;
             }
@@ -720,8 +757,11 @@ function ensurePanel() {
             </div>
         </div>
         <div class="xsect-top-strip">
-            <div id="xsect-mode-bar" class="xsect-mode-bar">
-                ${MODES.map((m) => `<button type="button" class="xsect-mode-pill" data-xmode="${m.id}">${m.label}</button>`).join('')}
+            <div class="xsect-selector-stack">
+                <div id="xsect-cat-bar" class="xsect-cat-bar">
+                    ${CATEGORIES.map((c) => `<button type="button" class="xsect-cat-tab" data-xcat="${c.id}">${c.label}</button>`).join('')}
+                </div>
+                <div id="xsect-mode-bar" class="xsect-mode-bar"></div>
             </div>
             <div class="xsect-inset-card" title="Transect locator">
                 <canvas id="xsect-inset-canvas"></canvas>
@@ -756,8 +796,11 @@ function ensurePanel() {
         a.click();
     });
 
-    panelEl.querySelectorAll('[data-xmode]').forEach((btn) => {
-        btn.addEventListener('click', () => onModeChangeCb?.(btn.dataset.xmode));
+    panelEl.querySelectorAll('[data-xcat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            activeCategory = btn.dataset.xcat;
+            renderModeSelector(lastPayload?.mode || 'pv');
+        });
     });
 
     canvasEl.addEventListener('mousemove', (e) => {
@@ -791,10 +834,30 @@ function ensurePanel() {
     });
 }
 
+function renderModeSelector(activeMode) {
+    if (!panelEl) return;
+    const found = MODES.find((m) => m.id === activeMode);
+    if (found) activeCategory = found.cat;
+
+    panelEl.querySelectorAll('[data-xcat]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.xcat === activeCategory);
+    });
+
+    const modeBar = panelEl.querySelector('#xsect-mode-bar');
+    if (!modeBar) return;
+    const filtered = MODES.filter((m) => m.cat === activeCategory);
+    modeBar.innerHTML = filtered
+        .map((m) => `<button type="button" class="xsect-mode-pill ${m.id === activeMode ? 'active' : ''}" data-xmode="${m.id}">${m.label}</button>`)
+        .join('');
+    modeBar.querySelectorAll('[data-xmode]').forEach((btn) => {
+        btn.addEventListener('click', () => onModeChangeCb?.(btn.dataset.xmode));
+    });
+}
+
 export function openCrossSectionPanel(activeMode) {
     ensurePanel();
     panelEl.style.display = 'flex';
-    panelEl.querySelectorAll('[data-xmode]').forEach((b) => b.classList.toggle('active', b.dataset.xmode === activeMode));
+    renderModeSelector(activeMode);
 }
 
 export function closeCrossSectionPanel() {
