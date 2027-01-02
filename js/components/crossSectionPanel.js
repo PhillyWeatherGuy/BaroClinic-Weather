@@ -2,6 +2,8 @@
 import { stateManager } from '../core/stateManager.js';
 import {
     VO_PALETTE,
+    CAPE_PALETTE,
+    IVT_PALETTE,
     OMEGA_LIGHT_PALETTE as LIGHT_OMEGA_PALETTE,
     W500_PALETTE as LIGHT_W500_PALETTE,
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
@@ -24,23 +26,23 @@ const MODES = new Array(
     { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 6 },
     { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -12, max: 12 },
     { id: 'omega', cat: 'dynamics', field: 'W', label: 'Vertical Velocity (ω)', unit: 'μb/s', min: -25, max: 25 },
-    { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 35 },
+    { id: 'vort', cat: 'dynamics', field: 'VORT', label: 'Relative Vorticity', unit: '10⁻⁵ s⁻¹', min: -10, max: 75 },
 
     { id: 'temp', cat: 'thermo', field: 'T', label: 'Temperature', unit: '°C', min: -40, max: 35 },
     { id: 'thetae', cat: 'thermo', field: 'THE', label: 'Equiv. Potential Temp (θe)', unit: 'K', min: 265, max: 360 },
     { id: 'theta', cat: 'thermo', field: 'TH', label: 'Potential Temp (θ)', unit: 'K', min: 265, max: 365 },
     { id: 'tadv', cat: 'thermo', field: 'TADV', label: 'Temp. Advection', unit: '°C/hr', min: -6, max: 6 },
-    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 2, max: 10 },
+    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 0, max: 10 },
 
     { id: 'rh', cat: 'moisture', field: 'RH', label: 'Relative Humidity', unit: '%', min: 0, max: 100 },
     { id: 'wetbulb', cat: 'moisture', field: 'TW', label: 'Wet-Bulb Temp', unit: '°C', min: -30, max: 25 },
-    { id: 'q', cat: 'moisture', field: 'Q', label: 'Specific Humidity', unit: 'g/kg', min: 0, max: 18 },
-    { id: 'mflux', cat: 'moisture', field: 'MFLUX', label: 'Moisture Flux', unit: 'g/kg·m/s', min: 0, max: 300 },
+    { id: 'q', cat: 'moisture', field: 'Q', label: 'Specific Humidity', unit: 'g/kg', min: 0, max: 20 },
+    { id: 'mflux', cat: 'moisture', field: 'MFLUX', label: 'Moisture Flux', unit: 'g/kg·m/s', min: 0, max: 400 },
 
     { id: 'wind', cat: 'kinematics', field: 'SPD', label: 'Total Wind Speed', unit: 'kt', min: 0, max: 150 },
     { id: 'norm', cat: 'kinematics', field: 'NORM', label: 'Normal Wind (In/Out)', unit: 'kt', min: -100, max: 100 },
     { id: 'along', cat: 'kinematics', field: 'ALONG', label: 'Along-Section Wind + ω', unit: 'kt', min: -100, max: 100 },
-    { id: 'shear', cat: 'kinematics', field: 'SHEAR', label: 'Vertical Wind Shear', unit: 'kt/km', min: 0, max: 25 }
+    { id: 'shear', cat: 'kinematics', field: 'SHEAR', label: 'Vertical Wind Shear', unit: 'kt/km', min: 0, max: 60 }
 );
 
 let activeCategory = 'dynamics';
@@ -162,10 +164,15 @@ function getPaletteSpec(modeId, isLight) {
     if (modeId === 'pv' || modeId === 'vort') {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
     }
-    if (modeId === 'wind' || modeId === 'q' || modeId === 'mflux' || modeId === 'shear' || modeId === 'lapse') {
+    if (modeId === 'lapse') {
+        return { kind: 'pal', pal: CAPE_PALETTE, min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'q' || modeId === 'mflux') {
+        return { kind: 'pal', pal: IVT_PALETTE, min: mCfg.min, max: mCfg.max };
+    }
+    if (modeId === 'wind' || modeId === 'shear') {
         return { kind: 'pal', pal: isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE, min: mCfg.min, max: mCfg.max };
     }
-    return { kind: 'pal', pal: isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE, min: mCfg.min, max: mCfg.max };
 }
 
 function getModeColor(modeId, val) {
@@ -245,7 +252,7 @@ function drawWindBarb(ctx, x, y, uKt, vKt, color) {
     ctx.restore();
 }
 // js/components/crossSectionPanel.js (PART 2 OF 3)
-function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH, levels, strokeStyle, lineWidth = 1.1, labelStep = 2) {
+function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH, levels, strokeStyle, lineWidth = 1.1, labelStep = 2, unitSuffix = '') {
     ctx.save();
     ctx.strokeStyle = strokeStyle;
     ctx.fillStyle = strokeStyle;
@@ -311,7 +318,8 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
             const mid = segs[Math.floor(segs.length * 0.45)];
             const lx = (mid[0][0] + mid[1][0]) * 0.5;
             const ly = (mid[0][1] + mid[1][1]) * 0.5;
-            const txt = String(Math.round(iso * 10) / 10);
+            const numStr = String(Math.round(iso * 10) / 10);
+            const txt = typeof unitSuffix === 'string' && unitSuffix ? `${numStr}${unitSuffix}` : numStr;
             const w = ctx.measureText(txt).width + 6;
             ctx.fillStyle = document.body.classList.contains('light-mode') ? 'rgba(255,255,255,0.82)' : 'rgba(15,23,42,0.82)';
             ctx.fillRect(lx - w / 2, ly - 7, w, 14);
@@ -563,17 +571,17 @@ function drawCanvas() {
     off.getContext('2d').putImageData(hiImg, 0, 0);
     ctx.drawImage(off, padL, padT, plotW, plotH);
 
-    // Overlay Isentropes (theta) + Primary Contours
-    drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, [270, 280, 290, 300, 310, 320, 330, 340, 350, 360], isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2);
+    // Overlay Isentropes (theta in K) + Primary Contours
+    drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, new Array(270, 280, 290, 300, 310, 320, 330, 340, 350, 360), isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2, 'K');
     if (mode === 'pv') {
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(2.0), '#dc2626', 2.2, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(2.0), '#dc2626', 2.2, 1, ' PVU');
     } else if (mode === 'temp') {
         const tempIsos = new Array(30, 20, 10, 0, -6, -8, -10, -15, -20, -30);
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 2.4, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 2.4, 1, '°C');
     } else if (mode === 'wetbulb') {
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#38bdf8', 2.2, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#38bdf8', 2.2, 1, '°C');
     } else if (mode === 'norm' || mode === 'along' || mode === 'tadv' || mode === 'omega') {
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0), isLight ? '#0f172a' : '#ffffff', 2.0, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0), isLight ? '#0f172a' : '#ffffff', 2.0, 1, '');
     }
 
     // Wind barbs (or Along-Section + Omega circulation vectors when mode === 'along')
@@ -895,7 +903,14 @@ export function renderCrossSectionData(payload, mapRef) {
     if (statusEl) statusEl.style.display = 'none';
     const mCfg = MODES.find((m) => m.id === payload.mode) || MODES[0];
     if (titleEl) titleEl.textContent = `${(payload.model || 'GFS').toUpperCase()} Cross Section · ${mCfg.label} (${mCfg.unit})`;
-    if (subTitleEl) subTitleEl.textContent = `F${String(payload.step).padStart(3, '0')} · ${Math.round(payload.totalKm)} km transect`;
+    const extraContourNote = payload.mode === 'pv'
+        ? ' · Red line: 2 PVU Tropopause · Thin lines: Isentropes θ (K)'
+        : payload.mode === 'temp'
+            ? ' · Bold lines: Isotherms (°C) · Thin lines: Isentropes θ (K)'
+            : payload.mode === 'wetbulb'
+                ? ' · Cyan lines: 0°C / -12°C / -18°C Tw · Thin lines: Isentropes θ (K)'
+                : ' · Thin lines: Isentropes θ (K)';
+    if (subTitleEl) subTitleEl.textContent = `F${String(payload.step).padStart(3, '0')} · ${Math.round(payload.totalKm)} km transect${extraContourNote}`;
     drawCanvas();
 }
 
