@@ -8589,10 +8589,10 @@ body.light-mode .xsect-banner-cancel {
 }
 .xsect-panel {
     position: fixed;
-    top: 142px;
+    top: 128px;
     left: 50%;
     transform: translateX(-50%);
-    width: 780px;
+    width: 960px;
     max-width: calc(100vw - 72px);
     z-index: 44;
     background: #131722;
@@ -8711,7 +8711,7 @@ body.light-mode .xsect-mode-pill {
 .xsect-canvas-wrap {
     position: relative;
     width: 100%;
-    height: 360px;
+    height: 460px;
     background: #0f131a;
 }
 
@@ -8765,8 +8765,8 @@ body.light-mode .xsect-top-strip {
 
 .xsect-inset-card {
     flex-shrink: 0;
-    width: 186px;
-    height: 92px;
+    width: 210px;
+    height: 104px;
     border-radius: 8px;
     overflow: hidden;
     border: 1px solid #334155;
@@ -8782,4 +8782,10 @@ body.light-mode .xsect-inset-card {
     width: 100%;
     height: 100%;
     display: block;
+    color: #0f172a;
+}
+
+body.light-mode .radar-top-item.active {
+    background: #eff6ff;
+    color: #1d4ed8;
 }

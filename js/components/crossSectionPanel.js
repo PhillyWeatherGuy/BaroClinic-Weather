@@ -211,11 +211,33 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
 
 let insetCanvasEl = null;
 
+let cachedMapSnap = null;
+let cachedMapSnapKey = '';
+
+function captureMapSnapshot(mapRef) {
+    if (!mapRef) return;
+    const key = `${mapRef.getCenter().lng.toFixed(2)}_${mapRef.getCenter().lat.toFixed(2)}_${mapRef.getZoom().toFixed(2)}_${stateManager.activeModel}_${stateManager.activeParam}_${stateManager.currentStepIndex}`;
+    if (cachedMapSnap && cachedMapSnapKey === key) return;
+    mapRef.once('render', () => {
+        try {
+            const mc = mapRef.getCanvas();
+            if (!cachedMapSnap) cachedMapSnap = document.createElement('canvas');
+            cachedMapSnap.width = mc.width;
+            cachedMapSnap.height = mc.height;
+            cachedMapSnap.getContext('2d').drawImage(mc, 0, 0);
+            cachedMapSnapKey = key;
+            renderHeaderInsetMap();
+        } catch (e) {}
+    });
+    mapRef.triggerRepaint();
+}
+
 function renderHeaderInsetMap() {
     if (!insetCanvasEl || !lastMapRef || !lastPayload?.pts || lastPayload.pts.length < 2) return;
+    captureMapSnapshot(lastMapRef);
     const pts = lastPayload.pts;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = 186, h = 92;
+    const w = 210, h = 104;
     if (insetCanvasEl.width !== w * dpr || insetCanvasEl.height !== h * dpr) {
         insetCanvasEl.width = w * dpr;
         insetCanvasEl.height = h * dpr;
@@ -230,7 +252,7 @@ function renderHeaderInsetMap() {
     try {
         const pA = lastMapRef.project([pts[0].lng, pts[0].lat]);
         const pB = lastMapRef.project([pts[pts.length - 1].lng, pts[pts.length - 1].lat]);
-        const mc = lastMapRef.getCanvas();
+        const mc = cachedMapSnap || lastMapRef.getCanvas();
         const mDpr = mc.width / Math.max(1, mc.clientWidth);
 
         const minX = Math.min(pA.x, pB.x) * mDpr;
@@ -429,8 +451,10 @@ function drawCanvas() {
     ctx.textBaseline = 'top';
     ctx.fillText('A', padL, padT + plotH + 8);
     ctx.fillText('B', padL + plotW, padT + plotH + 8);
-    const stepKm = totalKm > 1200 ? 400 : totalKm > 500 ? 200 : 100;
-    for (let d = stepKm; d < totalKm - stepKm * 0.4; d += stepKm) {
+    const rawStep = Math.max(50, totalKm / 5);
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const stepKm = Math.ceil(rawStep / mag) * mag;
+    for (let d = stepKm; d < totalKm - stepKm * 0.55; d += stepKm) {
         const x = padL + (d / totalKm) * plotW;
         ctx.fillText(`${Math.round(d)} km`, x, padT + plotH + 8);
     }
