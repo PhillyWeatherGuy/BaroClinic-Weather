@@ -1,9 +1,8 @@
 // js/components/crossSectionPanel.js (PART 1 OF 3)
 import { stateManager } from '../core/stateManager.js';
 import {
-    tempToColorF,
+    VO_PALETTE,
     W500_PALETTE as LIGHT_W500_PALETTE,
-    SEPV_PALETTE as LIGHT_SEPV_PALETTE,
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
 } from '../config/palettes.js';
 import {
@@ -14,7 +13,7 @@ import {
 
 const MODES = [
     { id: 'pv', label: 'Potential Vorticity', unit: 'PVU', min: -1, max: 6, step: 0.5 },
-    { id: 'temp', label: 'Temperature', unit: '°C', min: -55, max: 35, step: 5 },
+    { id: 'temp', label: 'Temperature', unit: '°C', min: -40, max: 35, step: 5 },
     { id: 'wind', label: 'Wind', unit: 'kt', min: 0, max: 140, step: 10 },
     { id: 'fronto', label: 'Frontogenesis', unit: 'K/100km/3h', min: -4, max: 12, step: 1 },
     { id: 'rh', label: 'Relative Humidity', unit: '%', min: 0, max: 100, step: 10 }
@@ -50,27 +49,74 @@ function lerpColor(stops, t) {
 
 const hexRgbCache = new Map();
 
-function hexToRgb(hex) {
-    if (!hex || hex === 'transparent') return;
+function hexToRgb(hex, isLight = false) {
+    if (!hex || hex === 'transparent') {
+        return isLight ? new Array(248, 250, 252) : new Array(19, 24, 34);
+    }
     if (hexRgbCache.has(hex)) return hexRgbCache.get(hex);
     const clean = hex.replace('#', '');
-    const rgb = [
+    const rgb = new Array(
         parseInt(clean.slice(0, 2), 16) || 0,
         parseInt(clean.slice(2, 4), 16) || 0,
         parseInt(clean.slice(4, 6), 16) || 0
-    ];
+    );
     hexRgbCache.set(hex, rgb);
     return rgb;
 }
 
+const MAUE_T_VALS = new Array(
+    -40, -39, -38, -37, -36, -35, -34, -33, -32, -31, -30, -29, -28, -27, -26, -25, -24, -23, -22, -21, -20,
+    -19, -18, -17, -16, -15, -14, -13, -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0,
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12.5, 13, 13.5, 14, 14.75, 15.5, 16.25, 17, 17.75, 18.5, 19.25, 20,
+    20.75, 21.5, 22.25, 23, 23.75, 24.5, 25.25, 26, 26.75, 27.5, 28.25, 29, 29.75, 30.5, 31.25, 32, 32.75, 33.5, 34.25, 35
+);
+
+const MAUE_T_HEX = new Array(
+    '#eb21d6', '#e528d4', '#df30d2', '#da37cf', '#d43fcd', '#ce46cb', '#c84ec9', '#c355c6', '#bd5dc4', '#b764c2', '#b16cc0',
+    '#af6fbf', '#a872bd', '#a175ba', '#9a78b8', '#937bb5', '#8d7eb3', '#8680b1', '#7f83ae', '#7886ac', '#7189a9',
+    '#638fa5', '#5988a8', '#4f81ac', '#457ab0', '#316cb8', '#2765bb', '#1d5ebf', '#0950c7', '#0049cb', '#0747cc',
+    '#0959d9', '#0a6be7', '#0c7df2', '#0c96f4', '#0daef6', '#0dc7f7', '#0ee0f9', '#0ff9fa', '#0ef6e4', '#0ef1cd',
+    '#12e8b5', '#16df9f', '#1ad68b', '#1dd375', '#20d060', '#24ce4d', '#27cb3b', '#2ac82b', '#45d322', '#68df1a',
+    '#93ea11', '#c7f609', '#fffe03', '#f7f018', '#efe52d', '#e8dc41', '#e3d453', '#decf65', '#e8bb57', '#eba846',
+    '#ee9233', '#f37620', '#f66217', '#f84d0f', '#fb3606', '#e81303', '#d2020e', '#bd0124', '#bd0025', '#b30043',
+    '#a8005e', '#9e0075', '#930088', '#7a0089', '#59007e', '#5a098d', '#5b1598', '#5c24a1', '#5e36a7', '#644baa',
+    '#6a58a8', '#7166a7', '#7874a6', '#7f82a5'
+);
+
+const RH_BANDS = new Array(
+    new Array(0, '#78350f'),
+    new Array(10, '#92400e'),
+    new Array(20, '#b45309'),
+    new Array(30, '#d97706'),
+    new Array(40, '#f59e0b'),
+    new Array(50, '#fde68a'),
+    new Array(60, '#e2e8f0'),
+    new Array(70, '#6ee7b7'),
+    new Array(80, '#10b981'),
+    new Array(90, '#047857')
+);
+
+function getMaueTempColor(tempC) {
+    if (tempC < -40) return hexToRgb('#f11ad8');
+    let chosen = MAUE_T_HEX.at(0);
+    for (let i = 0; i < MAUE_T_VALS.length; i++) {
+        if (tempC >= MAUE_T_VALS.at(i)) {
+            chosen = MAUE_T_HEX.at(i);
+        } else {
+            break;
+        }
+    }
+    return hexToRgb(chosen);
+}
+
 function sampleWindPaletteIndex(kts) {
-    const valPts = [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0];
+    const valPts = new Array(0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0);
     const bytePts = new Array(0, 40, 75, 110, 145, 180, 210, 235, 255);
     const v = Math.max(0, Math.min(250, kts));
     for (let j = 0; j < valPts.length - 1; j++) {
-        if (v >= valPts[j] && v <= valPts[j + 1]) {
-            const f = (v - valPts[j]) / (valPts[j + 1] - valPts[j]);
-            return Math.round(bytePts[j] + f * (bytePts[j + 1] - bytePts[j]));
+        if (v >= valPts.at(j) && v <= valPts.at(j + 1)) {
+            const f = (v - valPts.at(j)) / (valPts.at(j + 1) - valPts.at(j));
+            return Math.round(bytePts.at(j) + f * (bytePts.at(j + 1) - bytePts.at(j)));
         }
     }
     return 255;
@@ -80,42 +126,39 @@ function getModeColor(modeId, val) {
     const isLight = document.body.classList.contains('light-mode');
 
     if (modeId === 'pv') {
-        // SEPV_PALETTE spans -8..+8 centered at index 127.5 (0 PVU)
-        const pal = isLight ? LIGHT_SEPV_PALETTE : DARK_SEPV_PALETTE;
-        const norm = Math.max(-1, Math.min(1, val / 6.0));
-        const idx = Math.round(((norm + 1) * 0.5) * 255);
-        return hexToRgb(pal[idx]);
+        // Maps 0..6 PVU across BaroClinic's Vorticity palette (VO_PALETTE)
+        const clamped = Math.max(0, Math.min(6.0, val));
+        const idx = Math.min(255, Math.floor((clamped / 6.0) * 255));
+        return hexToRgb(VO_PALETTE.at(idx), isLight);
     }
 
     if (modeId === 'temp') {
-        // val is °C; convert to °F to index BaroClinic's exact TEMP_COLORS (-58°F..104°F)
-        const tempF = (val * 9) / 5 + 32;
-        return hexToRgb(tempToColorF(tempF));
+        return getMaueTempColor(val);
     }
 
     if (modeId === 'wind') {
         const pal = isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE;
         const idx = sampleWindPaletteIndex(val);
-        return hexToRgb(pal[idx]);
+        return hexToRgb(pal.at(idx), isLight);
     }
 
     if (modeId === 'fronto') {
-        // TEMP_ADV_PALETTE spans -15..+15 centered at 0
         const pal = isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE;
         const clamped = Math.max(-12, Math.min(12, val));
-        const idx = Math.round(((clamped + 15) / 30) * 255);
-        return hexToRgb(pal[idx]);
+        const idx = Math.min(255, Math.floor(((clamped + 15) / 30) * 255));
+        return hexToRgb(pal.at(idx), isLight);
     }
 
-    // Keep custom Relative Humidity gradient
-    const t = val / 100;
-    return lerpColor([
-        [0.0, [146, 64, 14]],
-        [0.35, [253, 230, 138]],
-        [0.6, [226, 232, 240]],
-        [0.8, [52, 211, 153]],
-        [1.0, [4, 120, 87]]
-    ], t);
+    // Discrete stepped Relative Humidity bins (no blending)
+    let rhHex = RH_BANDS.at(0).at(1);
+    for (let i = 0; i < RH_BANDS.length; i++) {
+        if (val >= RH_BANDS.at(i).at(0)) {
+            rhHex = RH_BANDS.at(i).at(1);
+        } else {
+            break;
+        }
+    }
+    return hexToRgb(rhHex, isLight);
 }
 
 function drawWindBarb(ctx, x, y, uKt, vKt, color) {
@@ -447,14 +490,18 @@ function drawCanvas() {
     off.width = cols;
     off.height = R;
     off.getContext('2d').putImageData(imgData, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(off, padL, padT, plotW, plotH);
+    ctx.restore();
 
     // Overlay Isentropes (theta) + Primary Contours
     drawMarchingContours(ctx, thReg, R, cols, padL, padT, plotW, plotH, [270, 280, 290, 300, 310, 320, 330, 340, 350, 360], isLight ? 'rgba(15,23,42,0.45)' : 'rgba(255,255,255,0.45)', 1.0, 2);
     if (mode === 'pv') {
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, [2.0], '#dc2626', 2.2, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(2.0), '#dc2626', 2.2, 1);
     } else if (mode === 'temp') {
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, [0, -12, -18], '#0284c7', 1.8, 1);
+        const tempIsos = new Array(30, 20, 10, 0, -6, -8, -10, -15, -20, -30);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 1.5, 1);
     }
 
     // Wind barbs along section
