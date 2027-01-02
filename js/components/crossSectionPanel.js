@@ -679,7 +679,7 @@ function drawCanvas() {
     const padL = 54, padR = 66, padT = 26, padB = 34;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
-    const pBot = 1000, pTop = 200;
+    const pBot = 1000, pTop = 100;
     const lnBot = Math.log(pBot), lnTop = Math.log(pTop);
     const pToY = (p) => padT + ((Math.log(Math.max(pTop, Math.min(pBot, p))) - lnTop) / (lnBot - lnTop)) * plotH;
     const yToP = (y) => Math.exp(lnTop + ((y - padT) / plotH) * (lnBot - lnTop));
@@ -823,7 +823,7 @@ function drawCanvas() {
     ctx.font = '600 11px Roboto, sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200].forEach((p) => {
+    new Array(1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100).forEach((p) => {
         const y = pToY(p);
         ctx.fillText(`${p}`, padL - 6, y);
         ctx.beginPath();
