@@ -2,10 +2,12 @@
 import { stateManager } from '../core/stateManager.js';
 import {
     VO_PALETTE,
+    OMEGA_PALETTE as LIGHT_OMEGA_PALETTE,
     W500_PALETTE as LIGHT_W500_PALETTE,
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
 } from '../config/palettes.js';
 import {
+    OMEGA_DARK_PALETTE as DARK_OMEGA_PALETTE,
     W500_PALETTE as DARK_W500_PALETTE,
     SEPV_DARK_PALETTE as DARK_SEPV_PALETTE,
     TEMP_ADV_DARK_PALETTE as DARK_TEMP_ADV_PALETTE
@@ -153,6 +155,9 @@ function getPaletteSpec(modeId, isLight) {
     }
     if (modeId === 'rh') {
         return { kind: 'rh', min: 0, max: 100 };
+    }
+    if (modeId === 'omega') {
+        return { kind: 'pal', pal: isLight ? LIGHT_OMEGA_PALETTE : DARK_OMEGA_PALETTE, min: mCfg.min, max: mCfg.max };
     }
     if (modeId === 'pv' || modeId === 'vort') {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
@@ -834,10 +839,12 @@ function ensurePanel() {
     });
 }
 
-function renderModeSelector(activeMode) {
+function renderModeSelector(activeMode, syncCategory = false) {
     if (!panelEl) return;
-    const found = MODES.find((m) => m.id === activeMode);
-    if (found) activeCategory = found.cat;
+    if (syncCategory) {
+        const found = MODES.find((m) => m.id === activeMode);
+        if (found) activeCategory = found.cat;
+    }
 
     panelEl.querySelectorAll('[data-xcat]').forEach((b) => {
         b.classList.toggle('active', b.dataset.xcat === activeCategory);
@@ -857,7 +864,7 @@ function renderModeSelector(activeMode) {
 export function openCrossSectionPanel(activeMode) {
     ensurePanel();
     panelEl.style.display = 'flex';
-    renderModeSelector(activeMode);
+    renderModeSelector(activeMode, true);
 }
 
 export function closeCrossSectionPanel() {
