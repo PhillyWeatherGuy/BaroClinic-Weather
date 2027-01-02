@@ -120,8 +120,40 @@ async function loadDecodedTile(baseUrl, block, ty, tx, numChannels, tileH, tileW
 function latLonToGrid(lat, lon, manifest) {
     const H = manifest.grid_shape[0];
     const W = manifest.grid_shape[1];
-    const latRange = manifest.lat_range || [90, -90];
-    const lonRange = manifest.lon_range || [-180, 179.75];
+
+    if (manifest.grid && manifest.grid.projection === 'lambert_conformal') {
+        const g = manifest.grid;
+        const R = g.earth_radius || 6371229.0;
+        const phi1 = toRad(g.lat_1 || 38.5);
+        const phi2 = toRad(g.lat_2 || 38.5);
+        const phi0 = toRad(g.lat_0 || 38.5);
+        const lam0 = toRad(g.lon_0 || -97.5);
+        const phi = toRad(lat);
+        const lam = toRad(lon);
+
+        const n = Math.abs(phi1 - phi2) < 1e-7
+            ? Math.sin(phi1)
+            : Math.log(Math.cos(phi1) / Math.cos(phi2)) /
+              Math.log(Math.tan(Math.PI / 4 + phi2 / 2) / Math.tan(Math.PI / 4 + phi1 / 2));
+        const F = (Math.cos(phi1) * Math.pow(Math.tan(Math.PI / 4 + phi1 / 2), n)) / n;
+        const rho0 = R * F / Math.pow(Math.tan(Math.PI / 4 + phi0 / 2), n);
+        const rho = R * F / Math.pow(Math.tan(Math.PI / 4 + phi / 2), n);
+        const theta = n * (lam - lam0);
+
+        const x = rho * Math.sin(theta);
+        const y = rho0 - rho * Math.cos(theta);
+        const gx = Math.max(0, Math.min(W - 1, (x - g.x0) / (g.dx || 3000.0)));
+        let gy = (y - g.y0) / (g.dy || 3000.0);
+        if (g.row_order === 'south_to_north') {
+            gy = Math.max(0, Math.min(H - 1, gy));
+        } else {
+            gy = Math.max(0, Math.min(H - 1, (H - 1) - gy));
+        }
+        return { gx, gy };
+    }
+
+    const latRange = manifest.lat_range || new Array(90, -90);
+    const lonRange = manifest.lon_range || new Array(-180, 179.75);
     const latMax = latRange[0], latMin = latRange[1];
     const lonMin = lonRange[0];
 
