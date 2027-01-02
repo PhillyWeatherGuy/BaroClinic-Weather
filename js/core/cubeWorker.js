@@ -352,10 +352,12 @@ self.onmessage = async (ev) => {
         }
 
         // Helper: evaluates a channel at integer grid node (yy, xx)
+        const isLccGrid = Boolean(manifest.grid && manifest.grid.projection === 'lambert_conformal');
+        const rowNorthToSouth = !isLccGrid || manifest.grid.row_order !== 'south_to_north';
         const sampleNode = (chObj, yy, xx) => {
             if (!chObj) return NaN;
             const cy = Math.max(0, Math.min(H - 1, yy));
-            const cx = ((xx % W) + W) % W;
+            const cx = isLccGrid ? Math.max(0, Math.min(W - 1, xx)) : ((xx % W) + W) % W;
             const ty = Math.floor(cy / tileH);
             const tx = Math.floor(cx / tileW);
             const tile = tilesMap.get(`${ty}_${tx}`);
@@ -368,8 +370,6 @@ self.onmessage = async (ev) => {
 
         // Helper: computes smooth native-grid central-difference horizontal gradients
         // at integer node (yy, xx), then bilinearly interpolates to (gy, gx)
-        const isLccGrid = Boolean(manifest.grid && manifest.grid.projection === 'lambert_conformal');
-        const rowNorthToSouth = !isLccGrid || manifest.grid.row_order !== 'south_to_north';
 
         const derivCache = new Map();
 
