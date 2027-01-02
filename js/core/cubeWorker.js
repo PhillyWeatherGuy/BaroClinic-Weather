@@ -278,11 +278,9 @@ self.onmessage = async (ev) => {
         const tileH = tShape[0], tileW = tShape[1];
         const neededTiles = new Set();
 
-        const padDeg = 1.0;
-        const dLat = 180 / (H - 1);
-        const dLon = 360 / W;
-        const padY = Math.ceil(padDeg / dLat);
-        const padX = Math.ceil(padDeg / dLon);
+        const isLcc = Boolean(manifest.grid && manifest.grid.projection === 'lambert_conformal');
+        const padY = isLcc ? Math.ceil(120000 / (manifest.grid.dy || 3000)) : Math.ceil(1.0 / (180 / (H - 1)));
+        const padX = isLcc ? Math.ceil(120000 / (manifest.grid.dx || 3000)) : Math.ceil(1.0 / (360 / W));
 
         for (const p of pts) {
             const { gx, gy } = latLonToGrid(p.lat, p.lng, manifest);
@@ -398,7 +396,7 @@ self.onmessage = async (ev) => {
 
                 const azRad = toRad(azimuth);
                 const sx = Math.sin(azRad), sy = Math.cos(azRad);
-                const nx = sy, ny = -sx;
+                const nx = -sy, ny = sx;
                 ALONG_grid[k][i] = (u * sx + v * sy) * 1.94384;
                 NORM_grid[k][i] = (u * nx + v * ny) * 1.94384;
 
@@ -469,9 +467,17 @@ self.onmessage = async (ev) => {
                 const dthedp = (THE_grid[k1][i] - THE_grid[k0][i]) / dpPa;
                 const dthesdp = (THES_grid[k1][i] - THES_grid[k0][i]) / dpPa;
 
+                const i0 = Math.max(0, i - 1);
+                const i1 = Math.min(N - 1, i + 1);
+                const dsM = Math.max(5000.0, ((i1 - i0) / Math.max(1, N - 1)) * totalKm * 1000.0);
+                const dthe_ds = (THE_grid[k][i1] - THE_grid[k][i0]) / dsM;
+                const dthes_ds = (THES_grid[k][i1] - THES_grid[k][i0]) / dsM;
+                const dnorm_dp = ((NORM_grid[k1][i] - NORM_grid[k0][i]) / 1.94384) / dpPa;
+                const hemi = pts[i].lat >= 0 ? 1 : -1;
+
                 PV_grid[k][i] = -9.80665 * absV * dthdp * 1e6;
-                EPV_grid[k][i] = -9.80665 * absV * dthedp * 1e6;
-                SEPV_grid[k][i] = -9.80665 * absV * dthesdp * 1e6;
+                EPV_grid[k][i] = -9.80665 * (absV * dthedp + hemi * dnorm_dp * dthe_ds) * 1e6;
+                SEPV_grid[k][i] = -9.80665 * (absV * dthesdp + hemi * dnorm_dp * dthes_ds) * 1e6;
 
                 const dzKm = Math.max(0.2, (Z_grid[k1][i] - Z_grid[k0][i]) / 1000.0);
                 LAPSE_grid[k][i] = -(T_grid[k1][i] - T_grid[k0][i]) / dzKm;
