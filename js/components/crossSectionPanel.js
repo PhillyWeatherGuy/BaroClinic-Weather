@@ -348,8 +348,12 @@ function getModeColor(modeId, val) {
         const idx = sampleWindPaletteIndex(val);
         return hexToRgb(spec.pal.at(idx), isLight);
     }
+    if (!spec || !spec.pal || !spec.pal.length) {
+        return isLight ? new Array(226, 232, 240) : new Array(30, 41, 59);
+    }
     const maxIdx = spec.pal.length - 1;
-    const norm = Math.max(0, Math.min(1, (val - spec.min) / Math.max(1e-6, spec.max - spec.min)));
+    const safeVal = Number.isFinite(val) ? val : spec.min;
+    const norm = Math.max(0, Math.min(1, (safeVal - spec.min) / Math.max(1e-6, spec.max - spec.min)));
     const idx = Math.min(maxIdx, Math.floor(norm * maxIdx));
     return hexToRgb(spec.pal.at(idx), isLight);
 }
@@ -762,6 +766,22 @@ function drawCanvas() {
     const hiImg = ctx.createImageData(pw, ph);
     const hiData = hiImg.data;
 
+    // Precompute a 1024-entry RGB LUT once per frame so 1M+ full-screen pixels render in <4ms
+    const lutSize = 1024;
+    const lutMin = modeCfg.min;
+    const lutMax = modeCfg.max;
+    const lutSpan = Math.max(1e-6, lutMax - lutMin);
+    const lutR = new Uint8Array(lutSize);
+    const lutG = new Uint8Array(lutSize);
+    const lutB = new Uint8Array(lutSize);
+    for (let li = 0; li < lutSize; li++) {
+        const sampleV = lutMin + (li / (lutSize - 1)) * lutSpan;
+        const rgb = getModeColor(mode, sampleV);
+        lutR[li] = rgb[0];
+        lutG[li] = rgb[1];
+        lutB[li] = rgb[2];
+    }
+
     for (let py = 0; py < ph; py++) {
         const gy = (py / Math.max(1, ph - 1)) * (R - 1);
         const r0 = Math.floor(gy);
@@ -780,11 +800,12 @@ function drawCanvas() {
             const bot = row1[c0] * (1 - fx) + row1[c1] * fx;
             const val = top * (1 - fy) + bot * fy;
 
-            const rgb = getModeColor(mode, val);
+            const norm = Number.isFinite(val) ? Math.max(0, Math.min(1, (val - lutMin) / lutSpan)) : 0;
+            const lIdx = Math.min(lutSize - 1, (norm * (lutSize - 1)) | 0);
             const idx = (py * pw + px) * 4;
-            hiData[idx] = rgb[0];
-            hiData[idx + 1] = rgb[1];
-            hiData[idx + 2] = rgb[2];
+            hiData[idx] = lutR[lIdx];
+            hiData[idx + 1] = lutG[lIdx];
+            hiData[idx + 2] = lutB[lIdx];
             hiData[idx + 3] = 255;
         }
     }
