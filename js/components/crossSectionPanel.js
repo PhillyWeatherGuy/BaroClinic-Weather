@@ -9,13 +9,12 @@ import {
     W500_PALETTE as LIGHT_W500_PALETTE,
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
 } from '../config/palettes.js';
-import {
-    DARK_PALETTES,
-    OMEGA_DARK_PALETTE as DARK_OMEGA_PALETTE,
-    W500_PALETTE as DARK_W500_PALETTE,
-    SEPV_DARK_PALETTE as DARK_SEPV_PALETTE,
-    TEMP_ADV_DARK_PALETTE as DARK_TEMP_ADV_PALETTE
-} from '../config/darkPalettes.js';
+import * as darkPalettes from '../config/darkPalettes.js';
+
+const DARK_OMEGA_PALETTE = darkPalettes.OMEGA_DARK_PALETTE;
+const DARK_W500_PALETTE = darkPalettes.W500_PALETTE;
+const DARK_SEPV_PALETTE = darkPalettes.SEPV_DARK_PALETTE;
+const DARK_TEMP_ADV_PALETTE = darkPalettes.TEMP_ADV_DARK_PALETTE;
 
 const CATEGORIES = new Array(
     { id: 'dynamics', label: 'Dynamics' },
@@ -233,7 +232,8 @@ function getPaletteSpec(modeId, isLight) {
         return { kind: 'pal', pal: sepvPal, min: -4, max: 4 };
     }
     if (modeId === 'div') {
-        const anomPal = isLight ? (PALETTES['2t_anom'] || LIGHT_TEMP_ADV_PALETTE) : (DARK_PALETTES['2t_anom'] || DARK_TEMP_ADV_PALETTE);
+        const darkAnom = darkPalettes.TEMP_ANOM_DARK_PALETTE || darkPalettes.TEMP_ANOMALY_DARK_PALETTE || DARK_TEMP_ADV_PALETTE;
+        const anomPal = isLight ? (PALETTES['2t_anom'] || LIGHT_TEMP_ADV_PALETTE) : darkAnom;
         return { kind: 'pal', pal: anomPal, min: -15, max: 15 };
     }
     if (modeId === 'norm' || modeId === 'along') {
