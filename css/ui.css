@@ -8847,3 +8847,25 @@ body.light-mode .xsect-cat-tab.active {
     background: #eff6ff;
     border-color: #bfdbfe;
 }
+.xsect-panel.xsect-expanded {
+    top: 54px !important;
+    left: 56px !important;
+    right: 12px !important;
+    bottom: 64px !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    transform: none !important;
+    z-index: 46;
+}
+
+.xsect-panel.xsect-expanded .xsect-canvas-wrap {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+}
+
+.xsect-panel.xsect-expanded .xsect-inset-card {
+    width: 240px;
+    height: 146px;
+}

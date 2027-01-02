@@ -604,7 +604,7 @@ function drawCanvas() {
     ctx.fillStyle = isLight ? '#ffffff' : '#0f131a';
     ctx.fillRect(0, 0, w, h);
 
-    const padL = 54, padR = 54, padT = 26, padB = 34;
+    const padL = 54, padR = 66, padT = 26, padB = 34;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
     const pBot = 1000, pTop = 200;
@@ -890,6 +890,7 @@ function ensurePanel() {
                 <span id="xsect-subtitle" class="xsect-panel-subtitle"></span>
             </div>
             <div class="xsect-panel-actions">
+                <button type="button" id="btn-xsect-expand" class="ctrl-btn" title="Expand / Restore Full Screen">⛶</button>
                 <button type="button" id="btn-xsect-save" class="xsect-save-btn">Save image</button>
                 <button type="button" id="btn-xsect-close" class="ctrl-btn close-btn" title="Close Cross Section">✕</button>
             </div>
@@ -925,7 +926,31 @@ function ensurePanel() {
     insetCanvasEl = panelEl.querySelector('#xsect-inset-canvas');
     statusEl = panelEl.querySelector('#xsect-status');
 
-    panelEl.querySelector('#btn-xsect-close').addEventListener('click', () => onCloseCb?.());
+    const toggleExpand = () => {
+        if (!panelEl) return;
+        const expanding = !panelEl.classList.contains('xsect-expanded');
+        panelEl.classList.toggle('xsect-expanded', expanding);
+        if (expanding) {
+            panelEl.style.left = '';
+            panelEl.style.top = '';
+            panelEl.style.transform = '';
+        }
+        const expBtn = panelEl.querySelector('#btn-xsect-expand');
+        if (expBtn) expBtn.textContent = expanding ? '🗗' : '⛶';
+        requestAnimationFrame(() => drawCanvas());
+    };
+
+    panelEl.querySelector('#btn-xsect-expand')?.addEventListener('click', toggleExpand);
+    canvasEl.style.cursor = 'zoom-in';
+    canvasEl.addEventListener('click', () => {
+        toggleExpand();
+        canvasEl.style.cursor = panelEl.classList.contains('xsect-expanded') ? 'zoom-out' : 'zoom-in';
+    });
+
+    panelEl.querySelector('#btn-xsect-close').addEventListener('click', () => {
+        panelEl.classList.remove('xsect-expanded');
+        onCloseCb?.();
+    });
     panelEl.querySelector('#btn-xsect-save').addEventListener('click', () => {
         if (!canvasEl) return;
         const a = document.createElement('a');
