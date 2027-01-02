@@ -327,7 +327,9 @@ function renderHeaderInsetMap() {
     captureMapSnapshot(lastMapRef);
     const pts = lastPayload.pts;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = 114, h = 114;
+    const rect = insetCanvasEl.getBoundingClientRect();
+    const w = Math.max(120, Math.round(rect.width || 184));
+    const h = Math.max(80, Math.round(rect.height || 124));
     if (insetCanvasEl.width !== w * dpr || insetCanvasEl.height !== h * dpr) {
         insetCanvasEl.width = w * dpr;
         insetCanvasEl.height = h * dpr;
@@ -344,10 +346,9 @@ function renderHeaderInsetMap() {
         const mc = cachedMapImg || liveCanvas;
         const cssW = Math.max(1, liveCanvas.clientWidth);
         const cssH = Math.max(1, liveCanvas.clientHeight);
-        const scaleX = liveCanvas.width / cssW;
-        const scaleY = liveCanvas.height / cssH;
+        const scaleX = (mc.width || liveCanvas.width) / cssW;
+        const scaleY = (mc.height || liveCanvas.height) / cssH;
 
-        // Work in uniform CSS pixel space so aspect ratio is 1:1 (zero stretching)
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         const projPts = pts.map((pt) => {
             const pr = lastMapRef.project([pt.lng, pt.lat]);
@@ -362,43 +363,36 @@ function renderHeaderInsetMap() {
         const cy = (minY + maxY) * 0.5;
         const aspect = w / h;
 
-        const rawW = Math.max(maxX - minX, 70) * 1.4;
-        const rawH = Math.max(maxY - minY, 45) * 1.4;
-        let spanW = Math.max(rawW, rawH * aspect);
+        const rawW = Math.max(maxX - minX, 90) * 1.45;
+        const rawH = Math.max(maxY - minY, 60) * 1.45;
+        let spanW = Math.min(cssW, Math.max(rawW, rawH * aspect));
         let spanH = spanW / aspect;
-
-        const sx = cx - spanW * 0.5;
-        const sy = cy - spanH * 0.5;
-
-        const cropX0 = Math.max(0, sx);
-        const cropY0 = Math.max(0, sy);
-        const cropX1 = Math.min(cssW, sx + spanW);
-        const cropY1 = Math.min(cssH, sy + spanH);
-
-        if (cropX1 > cropX0 && cropY1 > cropY0) {
-            const dstX = ((cropX0 - sx) / spanW) * w;
-            const dstY = ((cropY0 - sy) / spanH) * h;
-            const dstW = ((cropX1 - cropX0) / spanW) * w;
-            const dstH = ((cropY1 - cropY0) / spanH) * h;
-            ctx.drawImage(
-                mc,
-                cropX0 * scaleX,
-                cropY0 * scaleY,
-                (cropX1 - cropX0) * scaleX,
-                (cropY1 - cropY0) * scaleY,
-                dstX,
-                dstY,
-                dstW,
-                dstH
-            );
+        if (spanH > cssH) {
+            spanH = cssH;
+            spanW = spanH * aspect;
         }
+
+        const sx = Math.max(0, Math.min(cssW - spanW, cx - spanW * 0.5));
+        const sy = Math.max(0, Math.min(cssH - spanH, cy - spanH * 0.5));
+
+        ctx.drawImage(
+            mc,
+            sx * scaleX,
+            sy * scaleY,
+            spanW * scaleX,
+            spanH * scaleY,
+            0,
+            0,
+            w,
+            h
+        );
 
         const toBox = (idx) => {
             const p = projPts[idx];
-            return [
+            return new Array(
                 ((p[0] - sx) / spanW) * w,
                 ((p[1] - sy) / spanH) * h
-            ];
+            );
         };
 
         // Draw A -> B transect line

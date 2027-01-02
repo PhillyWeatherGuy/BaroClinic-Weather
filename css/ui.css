@@ -8765,8 +8765,8 @@ body.light-mode .xsect-top-strip {
 
 .xsect-inset-card {
     flex-shrink: 0;
-    width: 210px;
-    height: 104px;
+    width: 184px;
+    height: 124px;
     border-radius: 8px;
     overflow: hidden;
     border: 1px solid #334155;
