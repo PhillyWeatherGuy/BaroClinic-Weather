@@ -373,21 +373,23 @@ self.onmessage = async (ev) => {
 
         const derivCache = new Map();
 
-        // 3-point binomial filter [1, 2, 1]/4 (NaN-safe at tile/domain boundaries)
+        // 5x5 synoptic Gaussian filter (NaN-safe) to suppress terrain/gravity-wave noise
+        const gWeights = new Array(1, 4, 6, 4, 1);
         const sampleSmooth = (chObj, yy, xx) => {
-            const c = sampleNode(chObj, yy, xx);
-            if (!Number.isFinite(c)) return NaN;
-            let sum = 4.0 * c;
-            let wt = 4.0;
-            const n = sampleNode(chObj, yy - 1, xx);
-            if (Number.isFinite(n)) { sum += n; wt += 1.0; }
-            const s = sampleNode(chObj, yy + 1, xx);
-            if (Number.isFinite(s)) { sum += s; wt += 1.0; }
-            const e = sampleNode(chObj, yy, xx + 1);
-            if (Number.isFinite(e)) { sum += e; wt += 1.0; }
-            const w = sampleNode(chObj, yy, xx - 1);
-            if (Number.isFinite(w)) { sum += w; wt += 1.0; }
-            return sum / wt;
+            let sum = 0.0;
+            let wt = 0.0;
+            for (let dy = -2; dy <= 2; dy++) {
+                const wy = gWeights[dy + 2];
+                for (let dx = -2; dx <= 2; dx++) {
+                    const v = sampleNode(chObj, yy + dy, xx + dx);
+                    if (Number.isFinite(v)) {
+                        const w2 = wy * gWeights[dx + 2];
+                        sum += v * w2;
+                        wt += w2;
+                    }
+                }
+            }
+            return wt > 0 ? sum / wt : NaN;
         };
 
         const nodeDerivs = (kIdx, yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {

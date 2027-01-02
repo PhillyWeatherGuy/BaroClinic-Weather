@@ -313,6 +313,22 @@ function getModeColor(modeId, val) {
         const idx = Math.min(MAUE_T_HEX.length - 1, Math.floor(norm * MAUE_T_HEX.length));
         return hexToRgb(MAUE_T_HEX.at(idx), isLight);
     }
+    if (spec.kind === 'pv_bins') {
+        let chosen = PV_BINS.at(0).at(1);
+        for (let i = 0; i < PV_BINS.length; i++) {
+            if (val >= PV_BINS.at(i).at(0)) chosen = PV_BINS.at(i).at(1);
+            else break;
+        }
+        return hexToRgb(chosen, isLight);
+    }
+    if (spec.kind === 'fronto_bins') {
+        let chosen = FRONTO_BINS.at(0).at(1);
+        for (let i = 0; i < FRONTO_BINS.length; i++) {
+            if (val >= FRONTO_BINS.at(i).at(0)) chosen = FRONTO_BINS.at(i).at(1);
+            else break;
+        }
+        return hexToRgb(chosen, isLight);
+    }
     if (spec.kind === 'div_wind') {
         let chosen = DIVERGING_WIND_BINS.at(0).at(1);
         for (let i = 0; i < DIVERGING_WIND_BINS.length; i++) {
