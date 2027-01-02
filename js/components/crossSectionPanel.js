@@ -865,7 +865,8 @@ function drawCanvas() {
         const theIsos = new Array(280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340);
         drawMarchingContours(ctx, theReg, R, cols, padL, padT, plotW, plotH, theIsos, isLight ? 'rgba(15,23,42,0.42)' : 'rgba(255,255,255,0.42)', 1.0, 2, 'K');
         drawMarchingContours(ctx, tReg, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#0284c7', 1.7, 1, '°C');
-        drawMarchingContours(ctx, fgenReg, R, cols, padL, padT, plotW, plotH, new Array(0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0), '#e11d48', 2.2, 1, '');
+        const fgenIsos = new Array(0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0);
+        drawMarchingContours(ctx, fgenReg, R, cols, padL, padT, plotW, plotH, fgenIsos, '#c026d3', 2.0, 1, '');
     } else if (mode === 'theta' || mode === 'thetae') {
         const kIsos = new Array(272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340, 345, 350);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, kIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, 'K');
@@ -1249,7 +1250,7 @@ function describeChartLegend(modeId) {
         pv: 'Shaded: Potential Vorticity (PVU) · Red line: 2 PVU Dynamic Tropopause · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         epv: 'Shaded: Equivalent Potential Vorticity (PVU; <0 = CSI slantwise instability) · Bold line: 0 PVU · Thin lines: θ (K) · Wind barbs (kt)',
         sepv: 'Shaded: Saturated EPV (PVU; <0 = potential CSI) · Bold line: 0 PVU · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
-        fronto: 'Shaded: Temp. Advection (°C/hr) · Pink lines: Frontogenesis (K/100km/3h) · Blue lines: 0°C/−12°C/−18°C · Thin lines: θe (K)',
+        fronto: 'Shaded: Temp. Advection (°C/hr) · Magenta lines: Frontogenesis (K/100km/3h) · Blue lines: 0°C/−12°C/−18°C · Thin lines: θe (K)',
         omega: 'Shaded: Vertical Velocity ω (μb/s; − = ascent) · Bold line: 0 μb/s · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         vort: 'Shaded: Relative Vorticity (10⁻⁵ s⁻¹) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
         div: 'Shaded: Horizontal Divergence (10⁻⁵ s⁻¹; + = divergence, − = convergence) · Bold line: 0 · Thin lines: θ (K) · Wind barbs (kt)',
