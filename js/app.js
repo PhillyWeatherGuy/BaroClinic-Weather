@@ -94,6 +94,7 @@ const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 76
 
 const map = new maplibregl.Map({
     container: 'map',
+    preserveDrawingBuffer: true,
     style: './config/map_style_light.json',
     center: [-96.5, 38.5], 
     zoom: isMobileViewport ? 3.2 : 3.8,

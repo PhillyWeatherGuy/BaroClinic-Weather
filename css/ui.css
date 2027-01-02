@@ -8744,3 +8744,42 @@ body.light-mode .xsect-status-overlay {
     background: rgba(255, 255, 255, 0.85);
     color: #1d4ed8;
 }
+.xsect-top-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 14px;
+    border-bottom: 1px solid #232b3c;
+}
+
+body.light-mode .xsect-top-strip {
+    border-bottom-color: #e2e8f0;
+}
+
+.xsect-top-strip .xsect-mode-bar {
+    padding: 0;
+    border-bottom: none;
+    flex-wrap: wrap;
+}
+
+.xsect-inset-card {
+    flex-shrink: 0;
+    width: 186px;
+    height: 92px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #334155;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+body.light-mode .xsect-inset-card {
+    border-color: #cbd5e1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+.xsect-inset-card canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}

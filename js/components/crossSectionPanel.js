@@ -209,61 +209,99 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
     ctx.restore();
 }
 
-function drawInsetMap(ctx, mapRef, pts, boxX, boxY, boxW, boxH) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = 1.2;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
+let insetCanvasEl = null;
 
-    if (mapRef && pts && pts.length >= 2) {
-        try {
-            const pA = mapRef.project([pts[0].lng, pts[0].lat]);
-            const pB = mapRef.project([pts[pts.length - 1].lng, pts[pts.length - 1].lat]);
-            const mc = mapRef.getCanvas();
-            const dpr = mc.width / Math.max(1, mc.clientWidth);
-            const minX = Math.min(pA.x, pB.x) * dpr;
-            const maxX = Math.max(pA.x, pB.x) * dpr;
-            const minY = Math.min(pA.y, pB.y) * dpr;
-            const maxY = Math.max(pA.y, pB.y) * dpr;
-            const cx = (minX + maxX) * 0.5;
-            const cy = (minY + maxY) * 0.5;
-            const span = Math.max(maxX - minX, maxY - minY, 80 * dpr) * 1.45;
-            const sx = Math.max(0, Math.min(mc.width - span, cx - span * 0.5));
-            const sy = Math.max(0, Math.min(mc.height - span, cy - span * 0.5));
-            ctx.drawImage(mc, sx, sy, span, span, boxX + 2, boxY + 2, boxW - 4, boxH - 4);
+function renderHeaderInsetMap() {
+    if (!insetCanvasEl || !lastMapRef || !lastPayload?.pts || lastPayload.pts.length < 2) return;
+    const pts = lastPayload.pts;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = 186, h = 92;
+    if (insetCanvasEl.width !== w * dpr || insetCanvasEl.height !== h * dpr) {
+        insetCanvasEl.width = w * dpr;
+        insetCanvasEl.height = h * dpr;
+    }
 
-            const toBox = (pt) => {
-                const pr = mapRef.project([pt.lng, pt.lat]);
-                return [
-                    boxX + 2 + ((pr.x * dpr - sx) / span) * (boxW - 4),
-                    boxY + 2 + ((pr.y * dpr - sy) / span) * (boxH - 4)
-                ];
-            };
-            ctx.beginPath();
-            pts.forEach((pt, idx) => {
-                const xy = toBox(pt);
-                if (idx === 0) ctx.moveTo(xy[0], xy[1]);
-                else ctx.lineTo(xy[0], xy[1]);
-            });
+    const ctx = insetCanvasEl.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const isLight = document.body.classList.contains('light-mode');
+    ctx.fillStyle = isLight ? '#e2e8f0' : '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+
+    try {
+        const pA = lastMapRef.project([pts[0].lng, pts[0].lat]);
+        const pB = lastMapRef.project([pts[pts.length - 1].lng, pts[pts.length - 1].lat]);
+        const mc = lastMapRef.getCanvas();
+        const mDpr = mc.width / Math.max(1, mc.clientWidth);
+
+        const minX = Math.min(pA.x, pB.x) * mDpr;
+        const maxX = Math.max(pA.x, pB.x) * mDpr;
+        const minY = Math.min(pA.y, pB.y) * mDpr;
+        const maxY = Math.max(pA.y, pB.y) * mDpr;
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+
+        const aspect = w / h;
+        let spanH = Math.max((maxY - minY) * 1.85, (maxX - minX) / aspect * 1.65, 90 * mDpr);
+        let spanW = spanH * aspect;
+        if (spanW > mc.width) { spanW = mc.width; spanH = spanW / aspect; }
+        if (spanH > mc.height) { spanH = mc.height; spanW = spanH * aspect; }
+
+        const sx = Math.max(0, Math.min(mc.width - spanW, cx - spanW * 0.5));
+        const sy = Math.max(0, Math.min(mc.height - spanH, cy - spanH * 0.5));
+        ctx.drawImage(mc, sx, sy, spanW, spanH, 0, 0, w, h);
+
+        const toBox = (pt) => {
+            const pr = lastMapRef.project([pt.lng, pt.lat]);
+            return [
+                ((pr.x * mDpr - sx) / spanW) * w,
+                ((pr.y * mDpr - sy) / spanH) * h
+            ];
+        };
+
+        // Transect line
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+            const xy = toBox(pt);
+            if (idx === 0) ctx.moveTo(xy[0], xy[1]);
+            else ctx.lineTo(xy[0], xy[1]);
+        });
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // A and B endpoint badges
+        const drawPin = (xy, label) => {
+            ctx.fillStyle = '#0f172a';
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(xy[0], xy[1], 7.5, 0, Math.PI * 2);
+            ctx.fill();
             ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 9px Roboto, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, xy[0], xy[1] + 0.5);
+        };
+        drawPin(toBox(pts[0]), 'A');
+        drawPin(toBox(pts[pts.length - 1]), 'B');
+
+        // Live yellow hover locator dot
+        if (hoverState && hoverState.colIdx >= 0 && hoverState.colIdx < pts.length) {
+            const hxy = toBox(pts[hoverState.colIdx]);
+            ctx.fillStyle = '#facc15';
             ctx.strokeStyle = '#0f172a';
             ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(hxy[0], hxy[1], 4.5, 0, Math.PI * 2);
+            ctx.fill();
             ctx.stroke();
-
-            if (hoverState && hoverState.colIdx >= 0 && hoverState.colIdx < pts.length) {
-                const hxy = toBox(pts[hoverState.colIdx]);
-                ctx.fillStyle = '#facc15';
-                ctx.beginPath();
-                ctx.arc(hxy[0], hxy[1], 4, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        } catch (e) {}
-    }
-    ctx.restore();
+        }
+    } catch (e) {}
 }
 
 // js/components/crossSectionPanel.js (PART 3 OF 3)
@@ -415,10 +453,6 @@ function drawCanvas() {
         ctx.fillText(String(Math.round(val * 10) / 10), cbX + cbW + 4, padT + f * plotH);
     }
 
-    // Mini Inset Map (top-right corner of plot)
-    const insetSize = 96;
-    drawInsetMap(ctx, lastMapRef, pts, padL + plotW - insetSize - 8, padT + 8, insetSize, insetSize);
-
     // Interactive Hover Readout
     if (hoverState && hoverState.x >= padL && hoverState.x <= padL + plotW && hoverState.y >= padT && hoverState.y <= padT + plotH) {
         const colIdx = Math.max(0, Math.min(cols - 1, Math.round(((hoverState.x - padL) / plotW) * (cols - 1))));
@@ -450,6 +484,7 @@ function drawCanvas() {
         ctx.fillText(tip, tx + 6, ty + 10);
         ctx.restore();
     }
+    renderHeaderInsetMap();
 }
 
 function ensurePanel() {
@@ -468,8 +503,13 @@ function ensurePanel() {
                 <button type="button" id="btn-xsect-close" class="ctrl-btn close-btn" title="Close Cross Section">✕</button>
             </div>
         </div>
-        <div id="xsect-mode-bar" class="xsect-mode-bar">
-            ${MODES.map((m) => `<button type="button" class="xsect-mode-pill" data-xmode="${m.id}">${m.label}</button>`).join('')}
+        <div class="xsect-top-strip">
+            <div id="xsect-mode-bar" class="xsect-mode-bar">
+                ${MODES.map((m) => `<button type="button" class="xsect-mode-pill" data-xmode="${m.id}">${m.label}</button>`).join('')}
+            </div>
+            <div class="xsect-inset-card" title="Transect locator">
+                <canvas id="xsect-inset-canvas"></canvas>
+            </div>
         </div>
         <div class="xsect-canvas-wrap">
             <canvas id="xsect-canvas"></canvas>
@@ -481,6 +521,7 @@ function ensurePanel() {
     titleEl = panelEl.querySelector('#xsect-title');
     subTitleEl = panelEl.querySelector('#xsect-subtitle');
     canvasEl = panelEl.querySelector('#xsect-canvas');
+    insetCanvasEl = panelEl.querySelector('#xsect-inset-canvas');
     statusEl = panelEl.querySelector('#xsect-status');
 
     panelEl.querySelector('#btn-xsect-close').addEventListener('click', () => onCloseCb?.());
