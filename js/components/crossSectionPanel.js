@@ -2,7 +2,7 @@
 import { stateManager } from '../core/stateManager.js';
 import {
     VO_PALETTE,
-    OMEGA_PALETTE as LIGHT_OMEGA_PALETTE,
+    OMEGA_LIGHT_PALETTE as LIGHT_OMEGA_PALETTE,
     W500_PALETTE as LIGHT_W500_PALETTE,
     TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
 } from '../config/palettes.js';
