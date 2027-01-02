@@ -211,23 +211,31 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
 
 let insetCanvasEl = null;
 
-let cachedMapSnap = null;
+let cachedMapImg = null;
 let cachedMapSnapKey = '';
+let isCapturingSnap = false;
 
 function captureMapSnapshot(mapRef) {
-    if (!mapRef) return;
+    if (!mapRef || isCapturingSnap) return;
     const key = `${mapRef.getCenter().lng.toFixed(2)}_${mapRef.getCenter().lat.toFixed(2)}_${mapRef.getZoom().toFixed(2)}_${stateManager.activeModel}_${stateManager.activeParam}_${stateManager.currentStepIndex}`;
-    if (cachedMapSnap && cachedMapSnapKey === key) return;
+    if (cachedMapImg && cachedMapSnapKey === key) return;
+    isCapturingSnap = true;
     mapRef.once('render', () => {
         try {
             const mc = mapRef.getCanvas();
-            if (!cachedMapSnap) cachedMapSnap = document.createElement('canvas');
-            cachedMapSnap.width = mc.width;
-            cachedMapSnap.height = mc.height;
-            cachedMapSnap.getContext('2d').drawImage(mc, 0, 0);
-            cachedMapSnapKey = key;
-            renderHeaderInsetMap();
-        } catch (e) {}
+            const dataUrl = mc.toDataURL('image/jpeg', 0.88);
+            const img = new Image();
+            img.onload = () => {
+                cachedMapImg = img;
+                cachedMapSnapKey = key;
+                isCapturingSnap = false;
+                renderHeaderInsetMap();
+            };
+            img.onerror = () => { isCapturingSnap = false; };
+            img.src = dataUrl;
+        } catch (e) {
+            isCapturingSnap = false;
+        }
     });
     mapRef.triggerRepaint();
 }
@@ -250,8 +258,9 @@ function renderHeaderInsetMap() {
     ctx.fillRect(0, 0, w, h);
 
     try {
-        const mc = cachedMapSnap || lastMapRef.getCanvas();
-        const mDpr = mc.width / Math.max(1, mc.clientWidth);
+        const liveCanvas = lastMapRef.getCanvas();
+        const mc = cachedMapImg || liveCanvas;
+        const mDpr = liveCanvas.width / Math.max(1, liveCanvas.clientWidth);
 
         // Compute tight bounding box across all great-circle transect points
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -282,8 +291,8 @@ function renderHeaderInsetMap() {
         // Clamp source crop to valid canvas bounds while mapping coordinates identically
         const cropX0 = Math.max(0, sx);
         const cropY0 = Math.max(0, sy);
-        const cropX1 = Math.min(mc.width, sx + spanW);
-        const cropY1 = Math.min(mc.height, sy + spanH);
+        const cropX1 = Math.min(liveCanvas.width, sx + spanW);
+        const cropY1 = Math.min(liveCanvas.height, sy + spanH);
 
         if (cropX1 > cropX0 && cropY1 > cropY0) {
             const dstX = ((cropX0 - sx) / spanW) * w;
