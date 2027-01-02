@@ -1050,7 +1050,17 @@ function drawCanvas() {
         ctx.lineTo(padL + plotW, hoverState.y);
         ctx.stroke();
 
-        const tip = `${hP} hPa · ${hVal.toFixed(1)} ${modeCfg.unit}`;
+        let extraFronto = '';
+        if (mode === 'fronto' && fields.FRONTO) {
+            const hp = yToP(hoverState.y);
+            let k1 = 1;
+            while (k1 < levels.length - 1 && levels[k1] > hp) k1++;
+            const k0 = Math.max(0, k1 - 1);
+            const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - hp) / (levels[k0] - levels[k1]);
+            const fgVal = fields.FRONTO[k0][colIdx] * (1 - f) + fields.FRONTO[k1][colIdx] * f;
+            extraFronto = ` · FGEN: ${fgVal.toFixed(2)} K/100km/3h`;
+        }
+        const tip = `${hP} hPa · ${hVal.toFixed(1)} ${modeCfg.unit}${extraFronto}`;
         ctx.font = 'bold 11px Roboto, sans-serif';
         const tw = ctx.measureText(tip).width + 12;
         const tx = Math.min(padL + plotW - tw - 4, hoverState.x + 8);
