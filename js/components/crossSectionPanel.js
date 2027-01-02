@@ -32,7 +32,7 @@ const MODES = new Array(
     { id: 'thetae', cat: 'thermo', field: 'THE', label: 'Equiv. Potential Temp (θe)', unit: 'K', min: 265, max: 360 },
     { id: 'theta', cat: 'thermo', field: 'TH', label: 'Potential Temp (θ)', unit: 'K', min: 265, max: 365 },
     { id: 'tadv', cat: 'thermo', field: 'TADV', label: 'Temp. Advection', unit: '°C/hr', min: -6, max: 6 },
-    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 0, max: 10 },
+    { id: 'lapse', cat: 'thermo', field: 'LAPSE', label: 'Lapse Rate', unit: '°C/km', min: 4.0, max: 10.5 },
 
     { id: 'rh', cat: 'moisture', field: 'RH', label: 'Relative Humidity', unit: '%', min: 0, max: 100 },
     { id: 'wetbulb', cat: 'moisture', field: 'TW', label: 'Wet-Bulb Temp', unit: '°C', min: -30, max: 25 },
@@ -173,6 +173,7 @@ function getPaletteSpec(modeId, isLight) {
     if (modeId === 'wind' || modeId === 'shear') {
         return { kind: 'pal', pal: isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE, min: mCfg.min, max: mCfg.max };
     }
+    return { kind: 'pal', pal: isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE, min: mCfg.min, max: mCfg.max };
 }
 
 function getModeColor(modeId, val) {
