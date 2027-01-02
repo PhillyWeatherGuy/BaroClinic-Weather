@@ -150,13 +150,40 @@ function sampleWindPaletteIndex(kts) {
     return 255;
 }
 
+// Clean diverging palette for signed winds (Normal / Along-Section) & Frontogenesis (18 distinct bins)
+const DIVERGING_WIND_BINS = new Array(
+    new Array(-100, '#312e81'),
+    new Array(-85,  '#1e40af'),
+    new Array(-70,  '#1d4ed8'),
+    new Array(-55,  '#2563eb'),
+    new Array(-40,  '#3b82f6'),
+    new Array(-25,  '#60a5fa'),
+    new Array(-12,  '#bae6fd'),
+    new Array(-4,   '#e0f2fe'),
+    new Array(4,    '#f8fafc'),
+    new Array(12,   '#fef08a'),
+    new Array(25,   '#fde047'),
+    new Array(40,   '#facc15'),
+    new Array(55,   '#fb923c'),
+    new Array(70,   '#f97316'),
+    new Array(85,   '#ef4444'),
+    new Array(100,  '#b91c1c'),
+    new Array(120,  '#7f1d1d')
+);
+
 function getPaletteSpec(modeId, isLight) {
     const mCfg = MODES.find((m) => m.id === modeId) || MODES.at(0);
     if (modeId === 'temp' || modeId === 'wetbulb') {
         return { kind: 'maue', min: mCfg.min, max: mCfg.max };
     }
+    if (modeId === 'theta' || modeId === 'thetae') {
+        return { kind: 'maue_k', min: mCfg.min, max: mCfg.max };
+    }
     if (modeId === 'rh') {
         return { kind: 'rh', min: 0, max: 100 };
+    }
+    if (modeId === 'norm' || modeId === 'along') {
+        return { kind: 'div_wind', min: -100, max: 100 };
     }
     if (modeId === 'omega') {
         return { kind: 'pal', pal: isLight ? LIGHT_OMEGA_PALETTE : DARK_OMEGA_PALETTE, min: mCfg.min, max: mCfg.max };
@@ -165,7 +192,8 @@ function getPaletteSpec(modeId, isLight) {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
     }
     if (modeId === 'lapse') {
-        return { kind: 'pal', pal: CAPE_PALETTE, min: mCfg.min, max: mCfg.max };
+        // Trim top dark-blue tail (indices > 224) of CAPE_PALETTE so steep lapse rates end on vivid red/magenta
+        return { kind: 'pal', pal: CAPE_PALETTE.slice(0, 224), min: 4.5, max: 10.0 };
     }
     if (modeId === 'q' || modeId === 'mflux') {
         return { kind: 'pal', pal: IVT_PALETTE, min: mCfg.min, max: mCfg.max };
@@ -183,6 +211,20 @@ function getModeColor(modeId, val) {
     if (spec.kind === 'maue') {
         return getMaueTempColor(val);
     }
+    if (spec.kind === 'maue_k') {
+        // Map 265K..365K linearly across the 85-color Maue thermal table
+        const norm = Math.max(0, Math.min(1, (val - spec.min) / Math.max(1, spec.max - spec.min)));
+        const idx = Math.min(MAUE_T_HEX.length - 1, Math.floor(norm * MAUE_T_HEX.length));
+        return hexToRgb(MAUE_T_HEX.at(idx), isLight);
+    }
+    if (spec.kind === 'div_wind') {
+        let chosen = DIVERGING_WIND_BINS.at(0).at(1);
+        for (let i = 0; i < DIVERGING_WIND_BINS.length; i++) {
+            if (val >= DIVERGING_WIND_BINS.at(i).at(0)) chosen = DIVERGING_WIND_BINS.at(i).at(1);
+            else break;
+        }
+        return hexToRgb(chosen, isLight);
+    }
     if (spec.kind === 'rh') {
         let rhHex = RH_BANDS.at(0).at(1);
         for (let i = 0; i < RH_BANDS.length; i++) {
@@ -195,8 +237,9 @@ function getModeColor(modeId, val) {
         const idx = sampleWindPaletteIndex(val);
         return hexToRgb(spec.pal.at(idx), isLight);
     }
+    const maxIdx = spec.pal.length - 1;
     const norm = Math.max(0, Math.min(1, (val - spec.min) / Math.max(1e-6, spec.max - spec.min)));
-    const idx = Math.min(255, Math.floor(norm * 255));
+    const idx = Math.min(maxIdx, Math.floor(norm * maxIdx));
     return hexToRgb(spec.pal.at(idx), isLight);
 }
 
@@ -249,6 +292,66 @@ function drawWindBarb(ctx, x, y, uKt, vKt, color) {
         ctx.moveTo(x + cos * pos, y + sin * pos);
         ctx.lineTo(x + cos * (pos + 0.8) + perpX * 4.5, y + sin * (pos + 0.8) + perpY * 4.5);
         ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function drawCirculationArrow(ctx, x, y, alongKt, omegaUbs, color) {
+    // Scale horizontal along-section wind (kt) and vertical motion (-omega = upward)
+    const dx = Math.max(-26, Math.min(26, alongKt * 0.32));
+    const dy = Math.max(-24, Math.min(24, omegaUbs * 1.6));
+    const len = Math.hypot(dx, dy);
+    if (len < 3) return;
+
+    const ex = x + dx;
+    const ey = y + dy;
+    const ang = Math.atan2(dy, dx);
+    const headLen = Math.min(7, Math.max(4.5, len * 0.35));
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - headLen * Math.cos(ang - 0.45), ey - headLen * Math.sin(ang - 0.45));
+    ctx.lineTo(ex - headLen * Math.cos(ang + 0.45), ey - headLen * Math.sin(ang + 0.45));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawNormalSymbol(ctx, x, y, normKt, color) {
+    const mag = Math.abs(normKt);
+    if (mag < 8) return;
+    const r = Math.min(8.5, Math.max(3.5, mag / 12));
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (normKt > 0) {
+        // Into page: X inside circle
+        const d = r * 0.68;
+        ctx.beginPath();
+        ctx.moveTo(x - d, y - d);
+        ctx.lineTo(x + d, y + d);
+        ctx.moveTo(x + d, y - d);
+        ctx.lineTo(x - d, y + d);
+        ctx.stroke();
+    } else {
+        // Out of page: center dot inside circle
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1.6, r * 0.28), 0, Math.PI * 2);
+        ctx.fill();
     }
     ctx.restore();
 }
@@ -581,29 +684,30 @@ function drawCanvas() {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 2.4, 1, '°C');
     } else if (mode === 'wetbulb') {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0, -12, -18), '#38bdf8', 2.2, 1, '°C');
-    } else if (mode === 'norm' || mode === 'along' || mode === 'tadv' || mode === 'omega') {
+    } else if (mode === 'norm' || mode === 'along') {
+        const windIsos = new Array(-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, windIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, ' kt');
+    } else if (mode === 'theta' || mode === 'thetae') {
+        const kIsos = new Array(272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340, 345, 350);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, kIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, 'K');
+    } else if (mode === 'tadv' || mode === 'omega') {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(0), isLight ? '#0f172a' : '#ffffff', 2.0, 1, '');
     }
 
-    // Wind barbs (or Along-Section + Omega circulation vectors when mode === 'along')
+    // Wind symbols: Circulation Arrows (along), X/O In-Out Markers (norm), or Standard Wind Barbs
     const barbColor = isLight ? '#0f172a' : '#f8fafc';
-    for (let k = 0; k < levels.length; k += 2) {
+    const colStride = mode === 'along' ? 12 : 16;
+    const lvlStride = mode === 'along' ? 1 : 2;
+    for (let k = 0; k < levels.length; k += lvlStride) {
         if (levels[k] < pTop || levels[k] > pBot) continue;
         const y = pToY(levels[k]);
-        for (let c = 8; c < cols - 8; c += 16) {
+        for (let c = 8; c < cols - 8; c += colStride) {
             if (levels[k] > sfcP[c]) continue;
             const x = padL + (c / (cols - 1)) * plotW;
             if (mode === 'along') {
-                const vx = fields.ALONG[k][c] * 0.25;
-                const vy = fields.W[k][c] * 1.2; // negative omega = upward arrow
-                ctx.save();
-                ctx.strokeStyle = barbColor;
-                ctx.lineWidth = 1.5;
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(x + vx, y + vy);
-                ctx.stroke();
-                ctx.restore();
+                drawCirculationArrow(ctx, x, y, fields.ALONG[k][c], fields.W[k][c], barbColor);
+            } else if (mode === 'norm') {
+                drawNormalSymbol(ctx, x, y, fields.NORM[k][c], barbColor);
             } else {
                 drawWindBarb(ctx, x, y, fields.U[k][c] * 1.94384, fields.V[k][c] * 1.94384, barbColor);
             }
@@ -671,6 +775,17 @@ function drawCanvas() {
                 }
             }
             return entries;
+        }
+        if (spec.kind === 'maue_k') {
+            const entries = new Array();
+            for (let i = 0; i < MAUE_T_HEX.length; i++) {
+                const v = spec.min + (i / (MAUE_T_HEX.length - 1)) * (spec.max - spec.min);
+                entries.push(new Array(v, MAUE_T_HEX.at(i)));
+            }
+            return entries;
+        }
+        if (spec.kind === 'div_wind') {
+            return DIVERGING_WIND_BINS.map((pair) => new Array(pair.at(0), pair.at(1)));
         }
         if (spec.kind === 'rh') {
             return RH_BANDS.map((pair) => new Array(pair.at(0), pair.at(1)));
