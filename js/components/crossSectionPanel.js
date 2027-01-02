@@ -604,7 +604,7 @@ function drawCanvas() {
     ctx.fillStyle = isLight ? '#ffffff' : '#0f131a';
     ctx.fillRect(0, 0, w, h);
 
-    const padL = 54, padR = 54, padT = 18, padB = 34;
+    const padL = 54, padR = 54, padT = 26, padB = 34;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
     const pBot = 1000, pTop = 200;
@@ -616,6 +616,15 @@ function drawCanvas() {
     const cols = pts.length;
     const modeCfg = MODES.find((m) => m.id === mode) || MODES.at(0);
     const scalarGrid = fields[modeCfg.field] || fields.PV;
+
+    // Top legend strip inside canvas (visible both live and in Save Image exports)
+    ctx.save();
+    ctx.fillStyle = isLight ? '#334155' : '#94a3b8';
+    ctx.font = '600 10.5px Roboto, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(describeChartLegend(mode), padL, 12);
+    ctx.restore();
 
     // 1) Coarse 96-row grid for fast Marching Squares contours
     const R = 96;
@@ -1012,21 +1021,42 @@ export function setCrossSectionError(msg) {
     }
 }
 
+function describeChartLegend(modeId) {
+    const map = {
+        pv: 'Shaded: Potential Vorticity (PVU) · Red line: 2 PVU Dynamic Tropopause · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        fronto: 'Shaded: 2D Petterssen Frontogenesis (K/100km/3h) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        omega: 'Shaded: Vertical Velocity ω (μb/s; − = ascent) · Bold line: 0 μb/s · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        vort: 'Shaded: Relative Vorticity (10⁻⁵ s⁻¹) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+
+        temp: 'Shaded: Temperature (°C) · Bold lines: Isotherms (30 to −30°C) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        thetae: 'Shaded: Equivalent Potential Temp θe (K) · Bold lines: θe contours (4K) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        theta: 'Shaded: Potential Temperature θ (K) · Bold lines: Isentropes (4K) · Wind barbs (kt)',
+        tadv: 'Shaded: Temp. Advection (°C/hr; + = WAA, − = CAA) · Bold line: 0°C/hr · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        lapse: 'Shaded: Environmental Lapse Rate (°C/km) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+
+        rh: 'Shaded: Relative Humidity (%) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        wetbulb: 'Shaded: Wet-Bulb Temp Tw (°C) · Cyan lines: 0°C, −12°C, −18°C Tw · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        q: 'Shaded: Specific Humidity (g/kg) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        mflux: 'Shaded: Moisture Flux q·|V| (g/kg·m/s) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+
+        wind: 'Shaded: Total Wind Speed (kt) · Thin lines: Isentropes θ (K) · Wind barbs (kt)',
+        norm: 'Shaded: Cross-Section Normal Wind (kt) · Bold lines: Isotachs (15 kt) · Symbols: ⊗ Into page (+), ⊙ Out of page (−) · Thin lines: θ (K)',
+        along: 'Shaded: Along-Section Wind (kt; + = A→B) · Bold lines: Isotachs (15 kt) · Arrows: Transverse (Along + ω) Circulation · Thin lines: θ (K)',
+        shear: 'Shaded: Vertical Wind Shear (kt/km) · Thin lines: Isentropes θ (K) · Wind barbs (kt)'
+    };
+    return map[modeId] || 'Thin lines: Isentropes θ (K) · Wind barbs (kt)';
+}
+
 export function renderCrossSectionData(payload, mapRef) {
     ensurePanel();
     lastPayload = payload;
     lastMapRef = mapRef;
     if (statusEl) statusEl.style.display = 'none';
-    const mCfg = MODES.find((m) => m.id === payload.mode) || MODES[0];
+    const mCfg = MODES.find((m) => m.id === payload.mode) || MODES.at(0);
     if (titleEl) titleEl.textContent = `${(payload.model || 'GFS').toUpperCase()} Cross Section · ${mCfg.label} (${mCfg.unit})`;
-    const extraContourNote = payload.mode === 'pv'
-        ? ' · Red line: 2 PVU Tropopause · Thin lines: Isentropes θ (K)'
-        : payload.mode === 'temp'
-            ? ' · Bold lines: Isotherms (°C) · Thin lines: Isentropes θ (K)'
-            : payload.mode === 'wetbulb'
-                ? ' · Cyan lines: 0°C / -12°C / -18°C Tw · Thin lines: Isentropes θ (K)'
-                : ' · Thin lines: Isentropes θ (K)';
-    if (subTitleEl) subTitleEl.textContent = `F${String(payload.step).padStart(3, '0')} · ${Math.round(payload.totalKm)} km transect${extraContourNote}`;
+    if (subTitleEl) {
+        subTitleEl.textContent = `F${String(payload.step).padStart(3, '0')} · ${Math.round(payload.totalKm)} km · ${describeChartLegend(payload.mode)}`;
+    }
     drawCanvas();
 }
 
