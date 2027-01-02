@@ -250,55 +250,77 @@ function renderHeaderInsetMap() {
     ctx.fillRect(0, 0, w, h);
 
     try {
-        const pA = lastMapRef.project([pts[0].lng, pts[0].lat]);
-        const pB = lastMapRef.project([pts[pts.length - 1].lng, pts[pts.length - 1].lat]);
         const mc = cachedMapSnap || lastMapRef.getCanvas();
         const mDpr = mc.width / Math.max(1, mc.clientWidth);
 
-        const minX = Math.min(pA.x, pB.x) * mDpr;
-        const maxX = Math.max(pA.x, pB.x) * mDpr;
-        const minY = Math.min(pA.y, pB.y) * mDpr;
-        const maxY = Math.max(pA.y, pB.y) * mDpr;
+        // Compute tight bounding box across all great-circle transect points
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        const projPts = pts.map((pt) => {
+            const pr = lastMapRef.project([pt.lng, pt.lat]);
+            const px = pr.x * mDpr;
+            const py = pr.y * mDpr;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+            return [px, py];
+        });
+
         const cx = (minX + maxX) * 0.5;
         const cy = (minY + maxY) * 0.5;
-
         const aspect = w / h;
-        let spanH = Math.max((maxY - minY) * 1.85, (maxX - minX) / aspect * 1.65, 90 * mDpr);
-        let spanW = spanH * aspect;
-        if (spanW > mc.width) { spanW = mc.width; spanH = spanW / aspect; }
-        if (spanH > mc.height) { spanH = mc.height; spanW = spanH * aspect; }
 
-        const sx = Math.max(0, Math.min(mc.width - spanW, cx - spanW * 0.5));
-        const sy = Math.max(0, Math.min(mc.height - spanH, cy - spanH * 0.5));
-        ctx.drawImage(mc, sx, sy, spanW, spanH, 0, 0, w, h);
+        // Add 35% breathing room around the transect without expanding to full screen
+        const rawW = Math.max(maxX - minX, 60 * mDpr) * 1.35;
+        const rawH = Math.max(maxY - minY, 40 * mDpr) * 1.35;
+        let spanW = Math.max(rawW, rawH * aspect);
+        let spanH = spanW / aspect;
 
-        const toBox = (pt) => {
-            const pr = lastMapRef.project([pt.lng, pt.lat]);
+        const sx = cx - spanW * 0.5;
+        const sy = cy - spanH * 0.5;
+
+        // Clamp source crop to valid canvas bounds while mapping coordinates identically
+        const cropX0 = Math.max(0, sx);
+        const cropY0 = Math.max(0, sy);
+        const cropX1 = Math.min(mc.width, sx + spanW);
+        const cropY1 = Math.min(mc.height, sy + spanH);
+
+        if (cropX1 > cropX0 && cropY1 > cropY0) {
+            const dstX = ((cropX0 - sx) / spanW) * w;
+            const dstY = ((cropY0 - sy) / spanH) * h;
+            const dstW = ((cropX1 - cropX0) / spanW) * w;
+            const dstH = ((cropY1 - cropY0) / spanH) * h;
+            ctx.drawImage(mc, cropX0, cropY0, cropX1 - cropX0, cropY1 - cropY0, dstX, dstY, dstW, dstH);
+        }
+
+        const toBox = (idx) => {
+            const p = projPts[idx];
             return [
-                ((pr.x * mDpr - sx) / spanW) * w,
-                ((pr.y * mDpr - sy) / spanH) * h
+                ((p[0] - sx) / spanW) * w,
+                ((p[1] - sy) / spanH) * h
             ];
         };
 
-        // Transect line
+        // Draw A -> B transect line
+        ctx.save();
         ctx.beginPath();
-        pts.forEach((pt, idx) => {
-            const xy = toBox(pt);
-            if (idx === 0) ctx.moveTo(xy[0], xy[1]);
+        for (let i = 0; i < projPts.length; i++) {
+            const xy = toBox(i);
+            if (i === 0) ctx.moveTo(xy[0], xy[1]);
             else ctx.lineTo(xy[0], xy[1]);
-        });
+        }
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3.2;
+        ctx.lineWidth = 3.5;
         ctx.stroke();
-        ctx.strokeStyle = '#2563eb';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 2.0;
         ctx.stroke();
 
-        // A and B endpoint badges
+        // Draw A and B endpoint pins
         const drawPin = (xy, label) => {
             ctx.fillStyle = '#0f172a';
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 1.6;
             ctx.beginPath();
             ctx.arc(xy[0], xy[1], 7.5, 0, Math.PI * 2);
             ctx.fill();
@@ -309,20 +331,21 @@ function renderHeaderInsetMap() {
             ctx.textBaseline = 'middle';
             ctx.fillText(label, xy[0], xy[1] + 0.5);
         };
-        drawPin(toBox(pts[0]), 'A');
-        drawPin(toBox(pts[pts.length - 1]), 'B');
+        drawPin(toBox(0), 'A');
+        drawPin(toBox(projPts.length - 1), 'B');
 
-        // Live yellow hover locator dot
-        if (hoverState && hoverState.colIdx >= 0 && hoverState.colIdx < pts.length) {
-            const hxy = toBox(pts[hoverState.colIdx]);
+        // Draw live yellow hover locator dot
+        if (hoverState && hoverState.colIdx >= 0 && hoverState.colIdx < projPts.length) {
+            const hxy = toBox(hoverState.colIdx);
             ctx.fillStyle = '#facc15';
             ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 1.6;
             ctx.beginPath();
-            ctx.arc(hxy[0], hxy[1], 4.5, 0, Math.PI * 2);
+            ctx.arc(hxy[0], hxy[1], 5, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
         }
+        ctx.restore();
     } catch (e) {}
 }
 
