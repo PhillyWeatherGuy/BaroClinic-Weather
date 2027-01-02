@@ -256,6 +256,19 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
             }
         }
 
+        if (lineWidth >= 2.0) {
+            ctx.save();
+            ctx.strokeStyle = strokeStyle === '#ffffff' ? 'rgba(15, 23, 42, 0.75)' : 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = lineWidth + 1.8;
+            ctx.beginPath();
+            for (const s of segs) {
+                ctx.moveTo(s[0][0], s[0][1]);
+                ctx.lineTo(s[1][0], s[1][1]);
+            }
+            ctx.stroke();
+            ctx.restore();
+        }
+
         ctx.beginPath();
         for (const s of segs) {
             ctx.moveTo(s[0][0], s[0][1]);
@@ -263,7 +276,7 @@ function drawMarchingContours(ctx, grid, rows, cols, plotX, plotY, plotW, plotH,
         }
         ctx.stroke();
 
-        if (segs.length > 18 && isoIdx % labelStep === 0) {
+        if (segs.length > 10 && isoIdx % labelStep === 0) {
             const mid = segs[Math.floor(segs.length * 0.45)];
             const lx = (mid[0][0] + mid[1][0]) * 0.5;
             const ly = (mid[0][1] + mid[1][1]) * 0.5;
@@ -532,7 +545,7 @@ function drawCanvas() {
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, new Array(2.0), '#dc2626', 2.2, 1);
     } else if (mode === 'temp') {
         const tempIsos = new Array(30, 20, 10, 0, -6, -8, -10, -15, -20, -30);
-        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 1.5, 1);
+        drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, tempIsos, isLight ? '#0f172a' : '#ffffff', 2.4, 1);
     }
 
     // Wind barbs along section
@@ -595,29 +608,55 @@ function drawCanvas() {
         ctx.fillText(`${Math.round(d)} km`, x, padT + plotH + 8);
     }
 
-    // Right Vertical Colorbar — evenly spaced discrete bins + clean whole/tenth labels
+    // Right Vertical Colorbar — every single color in the active palette, spaced evenly
     const cbX = padL + plotW + 10, cbW = 14;
-    const binLists = {
-        pv: new Array(0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0),
-        temp: new Array(-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35),
-        wind: new Array(0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 175, 200),
-        fronto: new Array(-12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12),
-        rh: new Array(0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100)
+    const buildPaletteEntries = () => {
+        if (mode === 'temp') {
+            const entries = new Array();
+            entries.push(new Array(-41, '#f11ad8'));
+            for (let i = 0; i < MAUE_T_VALS.length; i++) {
+                entries.push(new Array(MAUE_T_VALS.at(i), MAUE_T_HEX.at(i)));
+            }
+            return entries;
+        }
+        if (mode === 'rh') {
+            return RH_BANDS.map((pair) => new Array(pair.at(0), pair.at(1)));
+        }
+        let pal = VO_PALETTE;
+        let minV = 0, maxV = 6.0;
+        if (mode === 'wind') {
+            pal = isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE;
+            minV = 0; maxV = 150;
+        } else if (mode === 'fronto') {
+            pal = isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE;
+            minV = -12; maxV = 12;
+        }
+        const entries = new Array();
+        let lastHex = null;
+        for (let idx = 0; idx < pal.length; idx++) {
+            const hex = pal.at(idx);
+            if (hex !== lastHex) {
+                const v = minV + (idx / Math.max(1, pal.length - 1)) * (maxV - minV);
+                entries.push(new Array(v, hex));
+                lastHex = hex;
+            }
+        }
+        return entries;
     };
-    const bins = binLists[mode] || binLists.pv;
-    const nBins = bins.length - 1;
-    const binH = plotH / nBins;
 
-    for (let b = 0; b < nBins; b++) {
+    const entries = buildPaletteEntries();
+    const nEntries = entries.length;
+    const sliceH = plotH / nEntries;
+
+    for (let b = 0; b < nEntries; b++) {
         // Top of bar = highest value, bottom = lowest value
-        const binIdx = nBins - 1 - b;
-        const midVal = (bins[binIdx] + bins[binIdx + 1]) * 0.5;
-        const rgb = getModeColor(mode, midVal);
-        ctx.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-        ctx.fillRect(cbX, padT + b * binH, cbW, Math.ceil(binH));
+        const pair = entries.at(nEntries - 1 - b);
+        const rgb = hexToRgb(pair.at(1), isLight);
+        ctx.fillStyle = `rgb(${rgb.at(0)},${rgb.at(1)},${rgb.at(2)})`;
+        ctx.fillRect(cbX, padT + b * sliceH, cbW, Math.ceil(sliceH));
     }
 
-    ctx.strokeStyle = isLight ? '#64748b' : '#64748b';
+    ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 1;
     ctx.strokeRect(cbX, padT, cbW, plotH);
 
@@ -625,11 +664,14 @@ function drawCanvas() {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = '600 10px Roboto, sans-serif';
-    const labelStride = nBins > 12 ? 2 : 1;
-    for (let i = 0; i <= nBins; i += labelStride) {
-        const val = bins[nBins - i];
-        const y = padT + i * binH;
-        const fmt = Number.isInteger(val) ? String(val) : val.toFixed(1);
+    const targetTicks = 11;
+    const stepIdx = Math.max(1, Math.floor((nEntries - 1) / targetTicks));
+    for (let i = 0; i < nEntries; i += stepIdx) {
+        const pair = entries.at(nEntries - 1 - i);
+        const val = pair.at(0);
+        const y = padT + (i + 0.5) * sliceH;
+        const rounded = Math.round(val * 10) / 10;
+        const fmt = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
         ctx.fillText(fmt, cbX + cbW + 5, y);
     }
 
