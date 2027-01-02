@@ -1,5 +1,16 @@
 // js/components/crossSectionPanel.js (PART 1 OF 3)
 import { stateManager } from '../core/stateManager.js';
+import {
+    tempToColorF,
+    W500_PALETTE as LIGHT_W500_PALETTE,
+    SEPV_PALETTE as LIGHT_SEPV_PALETTE,
+    TEMP_ADV_PALETTE as LIGHT_TEMP_ADV_PALETTE
+} from '../config/palettes.js';
+import {
+    W500_PALETTE as DARK_W500_PALETTE,
+    SEPV_DARK_PALETTE as DARK_SEPV_PALETTE,
+    TEMP_ADV_DARK_PALETTE as DARK_TEMP_ADV_PALETTE
+} from '../config/darkPalettes.js';
 
 const MODES = [
     { id: 'pv', label: 'Potential Vorticity', unit: 'PVU', min: -1, max: 6, step: 0.5 },
@@ -37,51 +48,66 @@ function lerpColor(stops, t) {
     return stops[stops.length - 1][1];
 }
 
+const hexRgbCache = new Map();
+
+function hexToRgb(hex) {
+    if (!hex || hex === 'transparent') return;
+    if (hexRgbCache.has(hex)) return hexRgbCache.get(hex);
+    const clean = hex.replace('#', '');
+    const rgb = [
+        parseInt(clean.slice(0, 2), 16) || 0,
+        parseInt(clean.slice(2, 4), 16) || 0,
+        parseInt(clean.slice(4, 6), 16) || 0
+    ];
+    hexRgbCache.set(hex, rgb);
+    return rgb;
+}
+
+function sampleWindPaletteIndex(kts) {
+    const valPts = [0.0, 50.0, 75.0, 100.0, 125.0, 150.0, 175.0, 200.0, 250.0];
+    const bytePts = new Array(0, 40, 75, 110, 145, 180, 210, 235, 255);
+    const v = Math.max(0, Math.min(250, kts));
+    for (let j = 0; j < valPts.length - 1; j++) {
+        if (v >= valPts[j] && v <= valPts[j + 1]) {
+            const f = (v - valPts[j]) / (valPts[j + 1] - valPts[j]);
+            return Math.round(bytePts[j] + f * (bytePts[j + 1] - bytePts[j]));
+        }
+    }
+    return 255;
+}
+
 function getModeColor(modeId, val) {
+    const isLight = document.body.classList.contains('light-mode');
+
     if (modeId === 'pv') {
-        const t = (val + 1) / 7;
-        return lerpColor([
-            [0.0, [59, 130, 246]],
-            [0.2, [226, 232, 240]],
-            [0.42, [253, 224, 71]],
-            [0.65, [249, 115, 22]],
-            [0.85, [220, 38, 38]],
-            [1.0, [147, 51, 234]]
-        ], t);
+        // SEPV_PALETTE spans -8..+8 centered at index 127.5 (0 PVU)
+        const pal = isLight ? LIGHT_SEPV_PALETTE : DARK_SEPV_PALETTE;
+        const norm = Math.max(-1, Math.min(1, val / 6.0));
+        const idx = Math.round(((norm + 1) * 0.5) * 255);
+        return hexToRgb(pal[idx]);
     }
+
     if (modeId === 'temp') {
-        const t = (val + 55) / 90;
-        return lerpColor([
-            [0.0, [88, 28, 135]],
-            [0.25, [37, 99, 235]],
-            [0.5, [56, 189, 248]],
-            [0.61, [248, 250, 252]],
-            [0.75, [250, 204, 21]],
-            [0.9, [239, 68, 68]],
-            [1.0, [127, 29, 29]]
-        ], t);
+        // val is °C; convert to °F to index BaroClinic's exact TEMP_COLORS (-58°F..104°F)
+        const tempF = (val * 9) / 5 + 32;
+        return hexToRgb(tempToColorF(tempF));
     }
+
     if (modeId === 'wind') {
-        const t = val / 140;
-        return lerpColor([
-            [0.0, [241, 245, 249]],
-            [0.2, [125, 211, 252]],
-            [0.45, [59, 130, 246]],
-            [0.7, [168, 85, 247]],
-            [0.9, [236, 72, 153]],
-            [1.0, [253, 224, 71]]
-        ], t);
+        const pal = isLight ? LIGHT_W500_PALETTE : DARK_W500_PALETTE;
+        const idx = sampleWindPaletteIndex(val);
+        return hexToRgb(pal[idx]);
     }
+
     if (modeId === 'fronto') {
-        const t = (val + 4) / 16;
-        return lerpColor([
-            [0.0, [59, 130, 246]],
-            [0.25, [241, 245, 249]],
-            [0.45, [254, 240, 138]],
-            [0.7, [249, 115, 22]],
-            [1.0, [185, 28, 28]]
-        ], t);
+        // TEMP_ADV_PALETTE spans -15..+15 centered at 0
+        const pal = isLight ? LIGHT_TEMP_ADV_PALETTE : DARK_TEMP_ADV_PALETTE;
+        const clamped = Math.max(-12, Math.min(12, val));
+        const idx = Math.round(((clamped + 15) / 30) * 255);
+        return hexToRgb(pal[idx]);
     }
+
+    // Keep custom Relative Humidity gradient
     const t = val / 100;
     return lerpColor([
         [0.0, [146, 64, 14]],
@@ -573,6 +599,13 @@ function ensurePanel() {
         </div>
     `;
     document.body.appendChild(panelEl);
+
+    new MutationObserver(() => {
+        if (panelEl && panelEl.style.display !== 'none' && lastPayload) {
+            cachedMapSnapKey = '';
+            drawCanvas();
+        }
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     titleEl = panelEl.querySelector('#xsect-title');
     subTitleEl = panelEl.querySelector('#xsect-subtitle');
