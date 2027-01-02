@@ -49,6 +49,7 @@ import { initLegendOverlay, updateLegendOverlay } from './layers/legendOverlay.j
 import { initDrawOverlay } from './layers/drawOverlay.js';
 import { initLegendEditor } from './components/legendEditor.js';
 import { initMovieEditor } from './components/movieEditor.js';
+import { initCrossSectionOverlay, refreshCrossSection, isCrossSectionPickingActive } from './layers/crossSectionOverlay.js';
 
 // 🛰️ Real-Time Radar Engine
 import { initRadarMode, destroyRadarMode, updateRadarUnitLabels } from './components/radarUI.js';
@@ -1531,6 +1532,7 @@ export async function renderFrame(globalIdx) {
         renderAllEnsembleMembers();
     }
     updateLegendOverlay();
+    try { refreshCrossSection(); } catch (e) {}
 }
 
 export async function preloadRemainingChunks(currentGen) {
@@ -1884,6 +1886,7 @@ map.on('load', async () => {
     initDrawOverlay(map);
     initLegendEditor();
     initMovieEditor(map);
+    initCrossSectionOverlay(map);
 
     // Keep Legend synced in Radar mode (Composite/Local, product changes, archive runs & frame scrubbing)
     let radarLegendRaf = null;
@@ -1948,7 +1951,7 @@ map.on('moveend', () => {
 });
 
 map.on('click', (e) => {
-    if (isHighlightPickingActive()) return;
+    if (isHighlightPickingActive() || isCrossSectionPickingActive()) return;
     if (stateManager.activeMode === 'radar') return;
     if (!stateManager.manifest || !stateManager.activeFrameState) return;
 
