@@ -371,19 +371,41 @@ self.onmessage = async (ev) => {
         const isLccGrid = Boolean(manifest.grid && manifest.grid.projection === 'lambert_conformal');
         const rowNorthToSouth = !isLccGrid || manifest.grid.row_order !== 'south_to_north';
 
-        const nodeDerivs = (yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {
-            const cosLat = Math.max(0.15, Math.cos(toRad(latDeg)));
-            const dxM = isLccGrid ? 2.0 * (manifest.grid.dx || 3000.0) : 2.0 * (360.0 / W) * 111320.0 * cosLat;
-            const dyM = isLccGrid ? 2.0 * (manifest.grid.dy || 3000.0) : 2.0 * (180.0 / (H - 1)) * 111320.0;
-            const yNorth = rowNorthToSouth ? yy - 1 : yy + 1;
-            const ySouth = rowNorthToSouth ? yy + 1 : yy - 1;
+        const derivCache = new Map();
 
-            const uE = sampleNode(uCh, yy, xx + 1), uW = sampleNode(uCh, yy, xx - 1);
-            const uN = sampleNode(uCh, yNorth, xx), uS = sampleNode(uCh, ySouth, xx);
-            const vE = sampleNode(vCh, yy, xx + 1), vW = sampleNode(vCh, yy, xx - 1);
-            const vN = sampleNode(vCh, yNorth, xx), vS = sampleNode(vCh, ySouth, xx);
-            const tE = sampleNode(tCh, yy, xx + 1), tW = sampleNode(tCh, yy, xx - 1);
-            const tN = sampleNode(tCh, yNorth, xx), tS = sampleNode(tCh, ySouth, xx);
+        // 3-point binomial filter [1, 2, 1]/4 suppresses 2-grid-length noise for clean synoptic Frontogenesis
+        const sampleSmooth = (chObj, yy, xx) => {
+            const c = sampleNode(chObj, yy, xx);
+            const n = sampleNode(chObj, yy - 1, xx);
+            const s = sampleNode(chObj, yy + 1, xx);
+            const e = sampleNode(chObj, yy, xx + 1);
+            const w = sampleNode(chObj, yy, xx - 1);
+            return (4.0 * c + n + s + e + w) * 0.125;
+        };
+
+        const nodeDerivs = (kIdx, yy, xx, latDeg, pHpa, tCh, uCh, vCh) => {
+            const cKey = (kIdx * 65536 + yy) * 65536 + xx;
+            const hit = derivCache.get(cKey);
+            if (hit) return hit;
+
+            const cosLat = Math.max(0.15, Math.cos(toRad(latDeg)));
+            // Use 2-grid-cell span (4*dx) on smoothed field to match synoptic frontogenesis scale
+            const stepCells = isLccGrid ? 4 : 2;
+            const dxM = isLccGrid
+                ? 2.0 * stepCells * (manifest.grid.dx || 3000.0)
+                : 2.0 * stepCells * (360.0 / W) * 111320.0 * cosLat;
+            const dyM = isLccGrid
+                ? 2.0 * stepCells * (manifest.grid.dy || 3000.0)
+                : 2.0 * stepCells * (180.0 / (H - 1)) * 111320.0;
+            const yNorth = rowNorthToSouth ? yy - stepCells : yy + stepCells;
+            const ySouth = rowNorthToSouth ? yy + stepCells : yy - stepCells;
+
+            const uE = sampleSmooth(uCh, yy, xx + stepCells), uW = sampleSmooth(uCh, yy, xx - stepCells);
+            const uN = sampleSmooth(uCh, yNorth, xx), uS = sampleSmooth(uCh, ySouth, xx);
+            const vE = sampleSmooth(vCh, yy, xx + stepCells), vW = sampleSmooth(vCh, yy, xx - stepCells);
+            const vN = sampleSmooth(vCh, yNorth, xx), vS = sampleSmooth(vCh, ySouth, xx);
+            const tE = sampleSmooth(tCh, yy, xx + stepCells), tW = sampleSmooth(tCh, yy, xx - stepCells);
+            const tN = sampleSmooth(tCh, yNorth, xx), tS = sampleSmooth(tCh, ySouth, xx);
 
             const dudx = (uE - uW) / dxM;
             const dudy = (uN - uS) / dyM;
@@ -402,7 +424,9 @@ self.onmessage = async (ev) => {
             const fronto = gradTh > 1e-9
                 ? -(1.0 / gradTh) * (dthdx * (dudx * dthdx + dvdx * dthdy) + dthdy * (dudy * dthdx + dvdy * dthdy)) * 1e5 * 10800.0
                 : 0.0;
-            return { relVort, div, dTdx, dTdy, fronto };
+            const res = { relVort, div, dTdx, dTdy, fronto };
+            derivCache.set(cKey, res);
+            return res;
         };
 
         for (let k = 0; k < L; k++) {
@@ -459,10 +483,10 @@ self.onmessage = async (ev) => {
                 const x1 = isLccGrid ? Math.min(W - 1, x0 + 1) : (x0 + 1) % W;
                 const fx = gx - Math.floor(gx);
 
-                const d00 = nodeDerivs(y0, x0, lat, pHpa, tCh, uCh, vCh);
-                const d10 = nodeDerivs(y0, x1, lat, pHpa, tCh, uCh, vCh);
-                const d01 = nodeDerivs(y1, x0, lat, pHpa, tCh, uCh, vCh);
-                const d11 = nodeDerivs(y1, x1, lat, pHpa, tCh, uCh, vCh);
+                const d00 = nodeDerivs(k, y0, x0, lat, pHpa, tCh, uCh, vCh);
+                const d10 = nodeDerivs(k, y0, x1, lat, pHpa, tCh, uCh, vCh);
+                const d01 = nodeDerivs(k, y1, x0, lat, pHpa, tCh, uCh, vCh);
+                const d11 = nodeDerivs(k, y1, x1, lat, pHpa, tCh, uCh, vCh);
 
                 const bilerp = (key) => {
                     const top = d00[key] * (1 - fx) + d10[key] * fx;

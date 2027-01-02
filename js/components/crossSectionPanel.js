@@ -23,7 +23,7 @@ const CATEGORIES = new Array(
 );
 
 const MODES = new Array(
-    { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 8 },
+    { id: 'pv', cat: 'dynamics', field: 'PV', label: 'Potential Vorticity', unit: 'PVU', min: 0, max: 12 },
     { id: 'epv', cat: 'dynamics', field: 'EPV', label: 'EPV', unit: 'PVU', min: -4, max: 4 },
     { id: 'sepv', cat: 'dynamics', field: 'SEPV', label: 'Saturated EPV', unit: 'PVU', min: -4, max: 4 },
     { id: 'fronto', cat: 'dynamics', field: 'FRONTO', label: 'Frontogenesis', unit: 'K/100km/3h', min: -6, max: 6 },
@@ -188,6 +188,43 @@ function sampleWindPaletteIndex(kts) {
     return 255;
 }
 
+// Quiet low-PV bins (0..1.5 calm slate/blue -> 2..4 gold/orange -> 6..12 red/magenta)
+const PV_BINS = new Array(
+    new Array(0.0,  '#f1f5f9'),
+    new Array(0.25, '#e2e8f0'),
+    new Array(0.5,  '#cbd5e1'),
+    new Array(0.75, '#bae6fd'),
+    new Array(1.0,  '#7dd3fc'),
+    new Array(1.5,  '#38bdf8'),
+    new Array(2.0,  '#fde047'),
+    new Array(2.5,  '#facc15'),
+    new Array(3.0,  '#fb923c'),
+    new Array(4.0,  '#f97316'),
+    new Array(5.0,  '#ef4444'),
+    new Array(6.5,  '#dc2626'),
+    new Array(8.0,  '#a21caf'),
+    new Array(10.0, '#701a75'),
+    new Array(12.0, '#4a044e')
+);
+
+// True -6..+6 K/100km/3h Frontogenesis bins (neutral off-white around 0)
+const FRONTO_BINS = new Array(
+    new Array(-6.0, '#1e3a8a'),
+    new Array(-4.5, '#1d4ed8'),
+    new Array(-3.0, '#2563eb'),
+    new Array(-2.0, '#3b82f6'),
+    new Array(-1.2, '#60a5fa'),
+    new Array(-0.6, '#bae6fd'),
+    new Array(-0.2, '#f8fafc'),
+    new Array(0.2,  '#fef9c3'),
+    new Array(0.6,  '#fde047'),
+    new Array(1.2,  '#facc15'),
+    new Array(2.0,  '#fb923c'),
+    new Array(3.0,  '#f97316'),
+    new Array(4.5,  '#dc2626'),
+    new Array(6.0,  '#7f1d1d')
+);
+
 // Clean diverging palette for signed winds (Normal / Along-Section) & Frontogenesis (18 distinct bins)
 const DIVERGING_WIND_BINS = new Array(
     new Array(-100, '#312e81'),
@@ -242,8 +279,10 @@ function getPaletteSpec(modeId, isLight) {
         return { kind: 'pal', pal: isLight ? LIGHT_OMEGA_PALETTE : DARK_OMEGA_PALETTE, min: mCfg.min, max: mCfg.max };
     }
     if (modeId === 'pv') {
-        const pvPal = VO_PALETTE.map((c) => (!c || c === 'transparent' ? (isLight ? '#e2e8f0' : '#1e293b') : c));
-        return { kind: 'pal', pal: pvPal, min: mCfg.min, max: mCfg.max };
+        return { kind: 'pv_bins', min: 0, max: 12 };
+    }
+    if (modeId === 'fronto') {
+        return { kind: 'fronto_bins', min: -6, max: 6 };
     }
     if (modeId === 'vort') {
         return { kind: 'pal', pal: VO_PALETTE, min: mCfg.min, max: mCfg.max };
@@ -768,6 +807,19 @@ function drawCanvas() {
     } else if (mode === 'norm' || mode === 'along') {
         const windIsos = new Array(-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, windIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, ' kt');
+    } else if (mode === 'fronto') {
+        const theReg = Array.from({ length: R }, (_, r) => {
+            const p = yToP(padT + (r / (R - 1)) * plotH);
+            let k1 = 1;
+            while (k1 < levels.length - 1 && levels[k1] > p) k1++;
+            const k0 = Math.max(0, k1 - 1);
+            const f = Math.abs(levels[k1] - levels[k0]) < 1e-4 ? 0 : (levels[k0] - p) / (levels[k0] - levels[k1]);
+            const row = new Float32Array(cols);
+            for (let c = 0; c < cols; c++) row[c] = fields.THE[k0][c] * (1 - f) + fields.THE[k1][c] * f;
+            return row;
+        });
+        const theIsos = new Array(280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340);
+        drawMarchingContours(ctx, theReg, R, cols, padL, padT, plotW, plotH, theIsos, '#db2777', 1.5, 1, 'K');
     } else if (mode === 'theta' || mode === 'thetae') {
         const kIsos = new Array(272, 276, 280, 284, 288, 292, 296, 300, 304, 308, 312, 316, 320, 325, 330, 335, 340, 345, 350);
         drawMarchingContours(ctx, regGrid, R, cols, padL, padT, plotW, plotH, kIsos, isLight ? '#0f172a' : '#ffffff', 1.6, 1, 'K');
@@ -866,6 +918,12 @@ function drawCanvas() {
                 entries.push(new Array(v, MAUE_T_HEX.at(i)));
             }
             return entries;
+        }
+        if (spec.kind === 'pv_bins') {
+            return PV_BINS.map((pair) => new Array(pair.at(0), pair.at(1)));
+        }
+        if (spec.kind === 'fronto_bins') {
+            return FRONTO_BINS.map((pair) => new Array(pair.at(0), pair.at(1)));
         }
         if (spec.kind === 'div_wind') {
             return DIVERGING_WIND_BINS.map((pair) => new Array(pair.at(0), pair.at(1)));
